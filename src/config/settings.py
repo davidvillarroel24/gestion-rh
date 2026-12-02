@@ -72,6 +72,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Primer ingreso o contraseña restablecida: lleva a «Cambiar contraseña» antes que a nada.
+    "core.accesos.CambioDeClaveObligatorio",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Auditoría: registra qué usuario hizo cada cambio.
@@ -177,6 +179,10 @@ MAPAS_BASE = [
      "atribucion": "Tiles &copy; Esri", "max_zoom": 19},
 ]
 # Se quitaron «Claro» y «Oscuro» (CARTO): desde 2026 piden clave de API.
+
+# Licencias: las importaciones (y reversiones) con más filas que esto siguen en segundo plano (la página se
+# corta a los 120 s de gunicorn y el historial completo tarda minutos).
+LICENCIAS_SEGUNDO_PLANO_DESDE = 1500
 
 LOGIN_URL = "core:ingresar"
 LOGIN_REDIRECT_URL = "core:inicio"  # redirige según el rol (core.alcance.pagina_inicio)

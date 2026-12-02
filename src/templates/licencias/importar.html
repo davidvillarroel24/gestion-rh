@@ -1,0 +1,77 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Importar licencias{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:inicio' %}">← Trámites</a></p>
+<header class="cabecera-licencias">
+  <h1>Importar y descargar</h1>
+  <a class="boton secundario" href="{% url 'licencias:descargar_todo' %}">Descargar todo (Excel)</a>
+</header>
+
+<section class="tarjeta-seccion">
+  <h2>Subir una planilla</h2>
+  <p class="tenue">Excel (.xlsx) con una fila de encabezados. Si viene de Access, expórtela a Excel. Cada columna se asigna al campo
+    del sistema por el nombre de su encabezado («NOMBRE AOP», «TIPO DE DOC.», «Fecha de presentación»…) y en el paso siguiente se
+    revisa y corrige esa asignación antes de importar. Sirve también la planilla de la app anterior (hojas IRAP y Consulta_Categoria:
+    se importa una hoja y después «Otra hoja») y la descarga de «Descargar todo». Se puede importar el mismo archivo otra vez:
+    las filas que ya están se omiten y entran solo las nuevas.</p>
+  <form method="post" enctype="multipart/form-data" class="form-subir">
+    {% csrf_token %}
+    <input type="file" name="archivo" accept=".xlsx,.xlsm" required>
+    <button class="boton" type="submit">Subir y revisar</button>
+  </form>
+</section>
+
+{% if hay_proceso %}<meta http-equiv="refresh" content="10">{% endif %}
+<section class="tarjeta-seccion">
+  <h2>Cargas</h2>
+  <p class="tenue">Pegados desde la tabla e importaciones de planillas. «Revertir» quita los trámites que creó esa carga
+    (y las AOP y personas nuevas), si nadie los modificó después.</p>
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>Fecha</th><th>Usuario</th><th>Origen</th><th>Archivo</th><th>Trámites</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+    {% for imp in importaciones %}
+      <tr>
+        <td>{{ imp.creada_en|date:"d/m/Y H:i" }}</td>
+        <td>{{ imp.usuario }}</td>
+        <td>{% if imp.opciones.origen == "pegado" %}Pegado en la tabla{% else %}Planilla{% endif %}</td>
+        <td>{{ imp.nombre_archivo }}</td>
+        <td>{{ imp.resumen.creados|default:"—" }}</td>
+        <td>{% if imp.proceso %}<strong>{{ imp.proceso|capfirst }}…</strong>{% else %}{{ imp.get_estado_display }}{% if imp.opciones.error %} <span class="error" title="{{ imp.opciones.error }}">(falló)</span>{% endif %}{% endif %}</td>
+        <td class="acciones-carga">
+          {% if imp.proceso %}
+            <a class="boton secundario" href="{% url 'licencias:importacion' imp.pk %}">Ver</a>
+          {% elif imp.estado == "pendiente" %}
+            <a class="boton secundario" href="{% url 'licencias:importacion' imp.pk %}">Continuar</a>
+            <form method="post" action="{% url 'licencias:descartar_importacion' imp.pk %}" class="en-linea">{% csrf_token %}
+              <button class="boton secundario" type="submit">Descartar</button></form>
+          {% elif imp.estado == "aplicada" %}
+            {% if imp.destino == "licencias:planilla" %}<a class="boton secundario" href="{% url 'licencias:importacion' imp.pk %}">Otra hoja</a>{% endif %}
+            <form method="post" action="{% url 'licencias:revertir_importacion' imp.pk %}" class="en-linea">{% csrf_token %}
+              <button class="boton secundario" type="submit" data-confirmar="¿Revertir esta carga? Se quitarán los trámites que creó.">Revertir</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}<tr><td colspan="7" class="tenue">Todavía no hay cargas.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll("[data-confirmar]").forEach((b) => b.addEventListener("click", (e) => {
+    if (!confirm(b.dataset.confirmar)) e.preventDefault();
+  }));
+</script>
+{% endblock %}

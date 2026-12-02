@@ -1,7 +1,8 @@
 """
 Alcance de cada usuario: qué unidades y municipios puede ver.
 
-- Superusuario, Administrador, Consulta: todo.
+- Superusuario, Administrador (sin áreas asignadas), Consulta: todo.
+- Administrador con áreas asignadas («de área»): solo esas unidades, y solo crea usuarios dentro de ellas.
 - Técnico de unidad: solo sus unidades (en cualquier municipio).
 - Encargado municipal: solo sus municipios (de cualquier unidad).
 - Si tiene varios roles, se suma lo que habilita cada uno.
@@ -59,22 +60,33 @@ def pagina_inicio(usuario):
     return reverse("visor:visor")
 
 
+def areas_administradas(usuario):
+    """Unidades de un Administrador «de área»; None si administra todo (superusuario o Administrador sin áreas)."""
+    if usuario.is_superuser or roles.ADMINISTRADOR not in nombres_de_roles(usuario):
+        return None
+    if not hasattr(usuario, "_areas_cache"):
+        usuario._areas_cache = list(usuario.unidades.all())
+    return usuario._areas_cache or None
+
+
 def ve_todo(usuario):
-    return usuario.is_authenticated and (
-        usuario.is_superuser or bool(nombres_de_roles(usuario) & {roles.ADMINISTRADOR, roles.CONSULTA})
-    )
+    if not usuario.is_authenticated:
+        return False
+    nombres = nombres_de_roles(usuario)
+    return usuario.is_superuser or roles.CONSULTA in nombres or (
+        roles.ADMINISTRADOR in nombres and areas_administradas(usuario) is None)
 
 
 def unidades_visibles(usuario):
     if ve_todo(usuario) or roles.ENCARGADO_MUNICIPAL in nombres_de_roles(usuario):
         return Unidad.objects.all()
-    if roles.TECNICO in nombres_de_roles(usuario):
+    if nombres_de_roles(usuario) & {roles.TECNICO, roles.ADMINISTRADOR}:
         return usuario.unidades.all()
     return Unidad.objects.none()
 
 
 def municipios_visibles(usuario):
-    if ve_todo(usuario) or roles.TECNICO in nombres_de_roles(usuario):
+    if ve_todo(usuario) or nombres_de_roles(usuario) & {roles.TECNICO, roles.ADMINISTRADOR}:
         return Municipio.objects.all()
     if roles.ENCARGADO_MUNICIPAL in nombres_de_roles(usuario):
         return usuario.municipios.all()
@@ -93,7 +105,7 @@ def filtrar(qs, usuario, campo_unidad=None, campo_municipio=None):
         return qs
     nombres = nombres_de_roles(usuario)
     condicion = Q(pk__in=[])  # sin un rol con alcance, no ve nada
-    if roles.TECNICO in nombres and campo_unidad:
+    if nombres & {roles.TECNICO, roles.ADMINISTRADOR} and campo_unidad:
         condicion |= Q(**{f"{campo_unidad}__in": usuario.unidades.all()})
     if roles.ENCARGADO_MUNICIPAL in nombres and campo_municipio:
         condicion |= Q(**{f"{campo_municipio}__in": usuario.municipios.all()})

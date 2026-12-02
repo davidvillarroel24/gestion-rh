@@ -138,7 +138,7 @@ class TablaTests(BaseLicencias):
         self.assertContains(r, "Motel Amasis")
         self.assertNotContains(r, "Pozo de riego", msg_prefix="las consultas de categoría van en su pestaña")
         self.assertNotContains(r, "Borrado")
-        self.assertContains(r, '<tr class="vencido">', count=1)
+        self.assertContains(r, '<tr class="vencido" data-href=', count=1)
         self.assertContains(self.client.get("/licencias/", {"pestana": "consultas"}), "Pozo de riego")
         self.assertContains(self.client.get("/licencias/", {"pestana": "papelera"}), "Borrado")
 

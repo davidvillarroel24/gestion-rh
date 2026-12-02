@@ -129,6 +129,10 @@ function cinta() {
         { etiqueta: "Catálogos", icono: "list-ul", visible: permiso("administracion"), accion: () => window.open(`${V.admin}proyectos/`, "_blank") },
         { etiqueta: "Usuarios", icono: "people", visible: permiso("administracion"), accion: () => window.open(V.usuarios, "_blank") },
       ] },
+      { titulo: "Licencias ambientales", botones: [
+        { etiqueta: "Trámites", icono: "file-earmark-check", visible: permiso("licencias"), accion: () => window.open(V.licencias, "_blank") },
+        { etiqueta: "Configuración", icono: "sliders", visible: permiso("administra_licencias"), accion: () => window.open(`${V.licencias}configuracion/`, "_blank") },
+      ] },
     ] },
   ];
 }
@@ -198,7 +202,11 @@ async function iniciar() {
   botonSalir.className = "enlace-salir";
   botonSalir.innerHTML = '<i class="bi bi-box-arrow-right"></i> Salir';
   botonSalir.addEventListener("click", salir);
-  usuario.append(botonSalir);
+  const enlaceClave = document.createElement("a");
+  enlaceClave.href = V.miCuenta;
+  enlaceClave.className = "enlace-salir";
+  enlaceClave.innerHTML = '<i class="bi bi-person"></i> Mi cuenta';
+  usuario.append(enlaceClave, " · ", botonSalir);
   crearMapa();
   iniciarModos();
   iniciarFiltros();

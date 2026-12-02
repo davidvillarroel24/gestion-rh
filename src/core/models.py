@@ -160,6 +160,12 @@ class Usuario(AbstractUser):
                                       help_text="Para técnicos de unidad: unidades que gestiona.")
     municipios = models.ManyToManyField("territorio.Municipio", blank=True, related_name="usuarios",
                                         help_text="Para encargados municipales: municipios que atiende.")
+    # Quién lo creó: solo él (o un superusuario) lo gestiona y le restablece la contraseña.
+    creado_por = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+                                   related_name="usuarios_creados", verbose_name="creado por")
+    debe_cambiar_clave = models.BooleanField(
+        "debe cambiar la contraseña", default=False,
+        help_text="Al ingresar se le pide una contraseña nueva (usuarios nuevos y contraseñas restablecidas).")
 
     history = HistoricalRecords(excluded_fields=["password", "last_login"], m2m_fields=[unidades, municipios])
 
@@ -169,3 +175,33 @@ class Usuario(AbstractUser):
 
     def __str__(self):
         return self.get_full_name() or self.username
+
+
+class Acceso(models.Model):
+    """Auditoría de accesos: ingresos, salidas, intentos fallidos y cambios de contraseña (con IP y navegador)."""
+
+    INGRESO, SALIDA, FALLIDO = "ingreso", "salida", "fallido"
+    CAMBIO_CLAVE, CLAVE_RESTABLECIDA, SESION_CERRADA = "cambio_clave", "clave_restablecida", "sesion_cerrada"
+    EVENTOS = [(INGRESO, "Ingreso"), (SALIDA, "Salida"), (FALLIDO, "Intento fallido"),
+               (CAMBIO_CLAVE, "Cambió su contraseña"), (CLAVE_RESTABLECIDA, "Contraseña restablecida"),
+               (SESION_CERRADA, "Sesión cerrada por un administrador")]
+
+    fecha = models.DateTimeField(auto_now_add=True, db_index=True)
+    evento = models.CharField(max_length=20, choices=EVENTOS)
+    usuario = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True, blank=True, related_name="accesos")
+    nombre_usuario = models.CharField("usuario escrito", max_length=150, blank=True,
+                                      help_text="Lo que se escribió al ingresar (sirve para los intentos fallidos).")
+    actor = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                              help_text="Quién restableció la contraseña o cerró la sesión.")
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    navegador = models.CharField(max_length=300, blank=True)
+    sesion = models.CharField(max_length=40, blank=True, db_index=True)
+
+    class Meta:
+        verbose_name = "acceso"
+        verbose_name_plural = "accesos"
+        ordering = ["-fecha"]
+        indexes = [models.Index(fields=["usuario", "-fecha"])]
+
+    def __str__(self):
+        return f"{self.fecha:%d/%m/%Y %H:%M} {self.get_evento_display()} {self.nombre_usuario}"

@@ -5,9 +5,15 @@
 {% block pagina %}
 <div class="cabecera-usuarios">
   <h1>Usuarios</h1>
-  <a class="boton" href="{% url 'core:usuario_nuevo' %}">Nuevo usuario</a>
+  <div class="acciones-usuarios">
+    <a class="boton secundario" href="{% url 'core:accesos' %}">Accesos y sesiones</a>
+    <a class="boton" href="{% url 'core:usuario_nuevo' %}">Nuevo usuario</a>
+  </div>
 </div>
-<p class="tenue">El <strong>rol</strong> define qué puede hacer; el <strong>área</strong> (o los municipios) qué proyectos ve. Los usuarios no se borran: se desactivan.</p>
+<p class="tenue">El <strong>rol</strong> define qué puede hacer; el <strong>área</strong> (o los municipios) qué proyectos ve. Los usuarios no se borran: se desactivan.
+  {% if user.is_superuser %}Usted ve a todos los usuarios y puede restablecer cualquier contraseña.
+  {% else %}Aquí están los usuarios que usted creó: solo usted (o el superusuario) los modifica y les restablece la contraseña.{% endif %}
+  {% if areas %}Como administrador de {{ areas|join:", " }}, sus usuarios solo pueden tener esas áreas.{% endif %}</p>
 
 <form class="filtros-usuarios" method="get">
   <input type="search" name="q" value="{{ q }}" placeholder="Nombre, usuario o correo">
@@ -22,7 +28,7 @@
 
 <section class="tarjeta-seccion">
   <table class="tabla">
-    <thead><tr><th>Nombre</th><th>Usuario</th><th>Correo</th><th>Rol</th><th>Área / municipios</th><th>Estado</th><th>Último ingreso</th><th></th></tr></thead>
+    <thead><tr><th>Nombre</th><th>Usuario</th><th>Correo</th><th>Rol</th><th>Área / municipios</th><th>Estado</th><th>Último ingreso</th><th>Creado por</th><th></th></tr></thead>
     <tbody>
     {% for u in usuarios %}
       <tr{% if not u.is_active %} class="inactivo"{% endif %}>
@@ -31,12 +37,15 @@
         <td>{{ u.email|default:"—" }}</td>
         <td>{% for g in u.groups.all %}{{ g.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="error">Sin rol</span>{% endfor %}{% if u.is_superuser %} <span class="estado">superusuario</span>{% endif %}</td>
         <td>{{ u.unidades.all|join:", " }}{% if u.unidades.all and u.municipios.all %} · {% endif %}{{ u.municipios.all|join:", " }}</td>
-        <td><span class="estado {% if u.is_active %}estado-aplicada{% else %}estado-con_errores{% endif %}">{{ u.is_active|yesno:"Activo,Inactivo" }}</span></td>
+        <td><span class="estado {% if u.is_active %}estado-aplicada{% else %}estado-con_errores{% endif %}">{{ u.is_active|yesno:"Activo,Inactivo" }}</span>
+          {% if u.debe_cambiar_clave %}<span class="estado" title="Todavía no cambió la contraseña que le dieron">clave por cambiar</span>{% endif %}</td>
         <td>{{ u.last_login|date:"d/m/Y H:i"|default:"nunca" }}</td>
-        <td>{% if not u.is_superuser or user.is_superuser %}<a href="{% url 'core:usuario' u.pk %}">Editar</a>{% endif %}</td>
+        <td>{{ u.creado_por|default:"—" }}</td>
+        <td class="acciones-fila-usuario"><a href="{% url 'core:usuario' u.pk %}">Editar</a>
+          {% if user.is_superuser or u.creado_por_id == user.pk %}{% if u.pk != user.pk %}· <a href="{% url 'core:usuario' u.pk %}#clave">Restablecer contraseña</a>{% endif %}{% endif %}</td>
       </tr>
     {% empty %}
-      <tr><td colspan="8" class="tenue">No hay usuarios con esos filtros.</td></tr>
+      <tr><td colspan="9" class="tenue">No hay usuarios con esos filtros.</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -48,5 +57,8 @@
   .filtros-usuarios input, .filtros-usuarios select { padding: 6px; border: 1px solid #cbd2d9; border-radius: 4px; }
   .filtros-usuarios .boton { margin: 0; }
   tr.inactivo td { color: #9aa5b1; }
+  .acciones-usuarios { display: flex; gap: 8px; }
+  .acciones-usuarios .boton { margin: 0; text-decoration: none; }
+  .acciones-fila-usuario { white-space: nowrap; }
 </style>
 {% endblock %}

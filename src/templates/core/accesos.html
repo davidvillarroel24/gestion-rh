@@ -1,0 +1,81 @@
+{% extends "pagina.html" %}
+
+{% block titulo %}Accesos y sesiones{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'core:usuarios' %}">← Usuarios</a></p>
+<h1>Accesos y sesiones</h1>
+<p class="tenue">Registro de ingresos, salidas, intentos fallidos y cambios de contraseña, con la IP y el navegador.
+  {% if not user.is_superuser %}Solo de los usuarios que usted creó.{% endif %}
+  Los cambios en los datos (quién modificó qué) están en el historial de cada registro.</p>
+
+<section class="tarjeta-seccion">
+  <h2>Sesiones abiertas ({{ abiertas|length }})</h2>
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>Usuario</th><th>Ingresó</th><th>IP</th><th>Navegador</th><th>Vence</th><th></th></tr></thead>
+    <tbody>
+    {% for u, s, ingreso in abiertas %}
+      <tr><td>{{ u }} <span class="tenue">({{ u.username }})</span></td>
+        <td>{{ ingreso.fecha|date:"d/m/Y H:i"|default:"—" }}</td><td>{{ ingreso.ip|default:"—" }}</td>
+        <td class="tenue">{{ ingreso.navegador|truncatechars:60 }}</td><td>{{ s.expire_date|date:"d/m/Y H:i" }}</td>
+        <td>{% if s.session_key == sesion_actual %}<span class="tenue">esta sesión</span>{% else %}
+          <form method="post" action="{% url 'core:cerrar_sesion' s.session_key %}" class="en-linea">{% csrf_token %}
+            <button class="boton secundario chico" type="submit" data-confirmar="¿Cerrar la sesión de {{ u }}? Tendrá que volver a ingresar.">Cerrar sesión</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="6" class="tenue">No hay sesiones abiertas.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="tarjeta-seccion">
+  <h2>Historial</h2>
+  <form method="get" class="filtros-accesos">
+    <input type="search" name="usuario" value="{{ filtros.usuario }}" placeholder="Usuario">
+    <select name="evento"><option value="">Todos los eventos</option>
+      {% for clave, nombre in eventos %}<option value="{{ clave }}" {% if clave == filtros.evento %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>
+    <label>Desde <input type="date" name="desde" value="{{ filtros.desde }}"></label>
+    <label>Hasta <input type="date" name="hasta" value="{{ filtros.hasta }}"></label>
+    <input type="text" name="ip" value="{{ filtros.ip }}" placeholder="IP" size="14">
+    <button class="boton" type="submit">Filtrar</button>
+    <a href="{% url 'core:accesos' %}">Limpiar</a>
+  </form>
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>Fecha</th><th>Usuario</th><th>Evento</th><th>IP</th><th>Navegador</th></tr></thead>
+    <tbody>
+    {% for a in pagina %}
+      <tr class="{% if a.evento == 'fallido' %}fallido{% endif %}">
+        <td>{{ a.fecha|date:"d/m/Y H:i:s" }}</td>
+        <td>{{ a.usuario|default:"" }} <span class="tenue">{{ a.nombre_usuario }}</span></td>
+        <td>{{ a.get_evento_display }}{% if a.actor %} <span class="tenue">por {{ a.actor }}</span>{% endif %}</td>
+        <td>{{ a.ip|default:"—" }}</td><td class="tenue">{{ a.navegador|truncatechars:80 }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="tenue">Sin registros con esos filtros.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if pagina.paginator.num_pages > 1 %}
+  <p class="paginacion-accesos">
+    {% if pagina.has_previous %}<a href="?{% for k, v in filtros.items %}{{ k }}={{ v|urlencode }}&{% endfor %}pagina={{ pagina.previous_page_number }}">← Anteriores</a>{% endif %}
+    Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
+    {% if pagina.has_next %}<a href="?{% for k, v in filtros.items %}{{ k }}={{ v|urlencode }}&{% endfor %}pagina={{ pagina.next_page_number }}">Siguientes →</a>{% endif %}
+  </p>
+  {% endif %}
+</section>
+
+<style>
+  .tarjeta-seccion .filtros-accesos { flex-direction: row; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .filtros-accesos input, .filtros-accesos select { width: auto; margin: 0; padding: 5px 6px; border: 1px solid #cbd2d9; border-radius: 4px; font: inherit; }
+  .tarjeta-seccion .filtros-accesos label { flex-direction: row; align-items: center; gap: 4px; }
+  .filtros-accesos .boton, .boton.chico { margin: 0; }
+  .boton.chico { padding: 3px 10px; font-size: 0.85rem; }
+  .en-linea { display: inline; }
+  tr.fallido td { background: #fdf0f1; }
+  .paginacion-accesos { display: flex; gap: 14px; justify-content: center; }
+</style>
+<script>
+  document.querySelectorAll("[data-confirmar]").forEach((b) => b.addEventListener("click", (e) => {
+    if (!confirm(b.dataset.confirmar)) e.preventDefault();
+  }));
+</script>
+{% endblock %}

@@ -75,6 +75,8 @@ def config(request):
             "borrar_geometria": u.has_perm("proyectos.delete_geometria"),
             "crear_proyecto": u.has_perm("proyectos.add_proyecto"),
             "administracion": alcance.es_administrador(u),
+            "licencias": alcance.ve_licencias(u),
+            "administra_licencias": alcance.administra_licencias(u),
         },
     })
 

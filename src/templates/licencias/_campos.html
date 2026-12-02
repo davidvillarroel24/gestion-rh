@@ -1,0 +1,29 @@
+{% comment %}Grupos de campos de un formulario de licencias (trámite o AOP). Necesita `form`.{% endcomment %}
+{% if form.non_field_errors %}<p class="mensaje error">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+{% for h in form.hidden_fields %}{{ h }}{% endfor %}
+{% for titulo, campos in form.grupos %}
+  <h3>{{ titulo }}</h3>
+  <div class="rejilla">
+    {% for campo in campos %}
+      <label class="{% if campo.name == 'municipios' or campo.name == 'observaciones' %}ancho-completo{% elif campo.name == 'aop_nombre' or campo.name == 'nombre' or campo.name == 'proyecto_texto' %}ancho-doble{% endif %}{% if campo.name == 'aop_nombre' or campo.name == 'proyecto_texto' %} con-sugerencias{% endif %}">
+        {{ campo.label }}{% if campo.field.required %} *{% endif %}
+        {% if campo.name == "municipios" %}<input type="search" class="buscar-municipio" placeholder="Buscar municipio…">{% endif %}
+        {{ campo }}
+        {% if campo.name == "aop_nombre" or campo.name == "proyecto_texto" %}<ul class="sugerencias" hidden></ul>{% endif %}
+        {% if campo.name == "aop_nombre" %}<small class="aviso-aop tenue" hidden></small>{% endif %}
+        {% if campo.help_text %}<small class="tenue">{{ campo.help_text }}</small>{% endif %}
+        {% for e in campo.errors %}<small class="error">{{ e }}</small>{% endfor %}
+        {% if campo.name == "aop_nombre" and form.parecidas %}
+          <span class="parecidas">
+            Parecidas (clic para usarla):
+            {% for a in form.parecidas %}<button type="button" class="enlace usar-aop" data-id="{{ a.pk }}" data-nombre="{{ a.nombre }}">{{ a.nombre }}</button>{% endfor %}
+          </span>
+          <span class="casilla">{{ form.crear_aop }} {{ form.crear_aop.label }}</span>
+        {% endif %}
+      </label>
+    {% endfor %}
+  </div>
+{% endfor %}
+<datalist id="lista-tecnicos">{% for t in tecnicos %}<option value="{{ t }}">{% endfor %}</datalist>
+<datalist id="lista-legales">{% for t in legales %}<option value="{{ t }}">{% endfor %}</datalist>
+<datalist id="lista-personas" data-buscar="{% url 'licencias:buscar' %}?que=persona"></datalist>

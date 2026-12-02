@@ -215,6 +215,7 @@ class UsuariosTests(BaseRolesTests):
 
     def test_editar_cambia_rol_y_no_toca_la_contrasena(self):
         u = self.crear("ana", roles.TECNICO, unidades=[self.riego])
+        Usuario.objects.filter(pk=u.pk).update(creado_por=self.admin)
         consulta = Group.objects.get(name=roles.CONSULTA)
         r = self.client.post(f"/usuarios/{u.pk}/", self.datos(username="ana", rol=consulta.pk, unidades=[],
                                                              contrasena="", contrasena2="", is_active=""))
@@ -224,12 +225,14 @@ class UsuariosTests(BaseRolesTests):
         self.assertFalse(u.is_staff or u.is_active)
         self.assertTrue(u.check_password("clave-de-prueba-123"))
 
-    def test_no_puede_desactivarse_ni_quitarse_el_rol(self):
-        r = self.client.post(f"/usuarios/{self.admin.pk}/", self.datos(username="jefa", rol=self.tecnico.pk, is_active="",
-                                                                      contrasena="", contrasena2=""))
+    def test_no_puede_desactivarse_ni_editarse(self):
+        self.assertEqual(self.client.get(f"/usuarios/{self.admin.pk}/").status_code, 404,
+                         "a un administrador lo gestiona quien lo creó")
+        root = Usuario.objects.create_superuser("root", password="clave-de-prueba-123")
+        self.client.force_login(root)
+        r = self.client.post(f"/usuarios/{root.pk}/", self.datos(username="root", is_active="", contrasena="", contrasena2=""))
         self.assertContains(r, "No puede desactivar su propio usuario")
-        self.assertContains(r, "No puede quitarse a sí mismo")
 
     def test_administrador_no_edita_superusuarios(self):
         root = Usuario.objects.create_superuser("root", password="clave-de-prueba-123")
-        self.assertEqual(self.client.get(f"/usuarios/{root.pk}/").status_code, 403)
+        self.assertEqual(self.client.get(f"/usuarios/{root.pk}/").status_code, 404)

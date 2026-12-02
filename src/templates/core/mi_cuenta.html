@@ -1,0 +1,43 @@
+{% extends "pagina.html" %}
+
+{% block titulo %}Mi cuenta{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'core:inicio' %}">← Inicio</a></p>
+<h1>Mi cuenta</h1>
+
+<section class="tarjeta-seccion">
+  <form method="post" class="form-cuenta" novalidate>
+    {% csrf_token %}
+    <div class="rejilla-cuenta">
+      {% for campo in form %}
+        <label>{{ campo.label }}{% if campo.field.required %} *{% endif %}{{ campo }}
+          {% for e in campo.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>
+      {% endfor %}
+    </div>
+    <div><button class="boton" type="submit">Guardar</button></div>
+  </form>
+</section>
+
+<section class="tarjeta-seccion">
+  <h2>Acceso</h2>
+  <dl class="resumen-cuenta">
+    <dt>Usuario</dt><dd>{{ user.username }}</dd>
+    <dt>Rol</dt><dd>{% for r in roles_usuario %}{{ r }}{% if not forloop.last %}, {% endif %}{% empty %}{% if user.is_superuser %}Superusuario{% else %}—{% endif %}{% endfor %}</dd>
+    {% if unidades %}<dt>Áreas</dt><dd>{{ unidades|join:", " }}</dd>{% endif %}
+    {% if municipios %}<dt>Municipios</dt><dd>{{ municipios|join:", " }}</dd>{% endif %}
+    {% if user.creado_por %}<dt>Creado por</dt><dd>{{ user.creado_por }}</dd>{% endif %}
+  </dl>
+  <p class="tenue">El rol, las áreas y los municipios los cambia {% if user.creado_por %}{{ user.creado_por }}{% else %}el administrador{% endif %}.</p>
+  <p><a class="boton secundario" href="{% url 'core:cambiar_clave' %}">Cambiar contraseña</a></p>
+</section>
+
+<style>
+  .rejilla-cuenta { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; }
+  .rejilla-cuenta input { padding: 6px; border: 1px solid #cbd2d9; border-radius: 4px; font: inherit; }
+  .resumen-cuenta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 8px; }
+  .resumen-cuenta dt { font-weight: 600; color: #3e4c59; }
+  .resumen-cuenta dd { margin: 0; }
+  .tarjeta-seccion p .boton { margin: 0; text-decoration: none; }
+</style>
+{% endblock %}

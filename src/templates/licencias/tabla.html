@@ -13,10 +13,39 @@
 <div class="cabecera-licencias">
   <h1>Licencias ambientales</h1>
   <div class="acciones-licencias">
-    <a class="boton secundario" href="{% url 'licencias:excel' %}?{{ parametros }}">Descargar Excel</a>
-    {% if administra_licencias %}<a class="boton secundario" href="{% url 'licencias:configuracion' %}">Configuración</a>{% endif %}
+    {% if perms.licencias.add_tramite %}<a class="boton secundario" href="{% url 'licencias:nuevo' %}" title="Formulario completo, con todos los campos">Formulario</a>{% endif %}
+    <a class="boton secundario" href="{% url 'licencias:excel' %}?{{ parametros }}" title="Lo filtrado, con las columnas visibles">Descargar Excel</a>
+    {% if administra_licencias %}
+      <a class="boton secundario" href="{% url 'licencias:importar' %}" title="Subir una planilla (Access / Excel), ver y revertir cargas">Importar</a>
+      <a class="boton secundario" href="{% url 'licencias:configuracion' %}">Configuración</a>
+    {% endif %}
   </div>
 </div>
+
+{% if perms.licencias.add_tramite %}
+<section class="tarjeta-seccion ingreso" id="ingreso">
+  <div class="ingreso-cabecera">
+    <h2>Ingresar</h2>
+    <div class="selector-destino" role="radiogroup" aria-label="Qué se ingresa">
+      <label><input type="radio" name="destino-ingreso" value="tramites" {% if pegar.destino == "tramites" %}checked{% endif %}> Trámite (IRAP)</label>
+      <label><input type="radio" name="destino-ingreso" value="consultas" {% if pegar.destino == "consultas" %}checked{% endif %}> Consulta de categoría</label>
+    </div>
+    <span class="tenue">Copie la fila de la planilla del CD (desde la columna <strong>ID</strong>) y péguela en la primera celda con <kbd>Ctrl</kbd>+<kbd>V</kbd>. También se puede escribir.</span>
+  </div>
+  <div class="tabla-desplazable">
+    <table class="tabla grilla-pegar" id="grilla-pegar"><thead></thead><tbody></tbody></table>
+  </div>
+  <ul class="mensajes-pegar" id="mensajes-pegar" hidden></ul>
+  <div class="ingreso-acciones">
+    <button type="button" class="boton secundario" data-accion="revisar">Revisar</button>
+    <button type="button" class="boton" data-accion="guardar">Guardar</button>
+    <button type="button" class="boton secundario" data-accion="fila">+ Fila</button>
+    <button type="button" class="boton secundario" data-accion="limpiar">Limpiar</button>
+    <span class="estado-pegar tenue" id="estado-pegar"></span>
+  </div>
+</section>
+{{ pegar|json_script:"datos-pegar" }}
+{% endif %}
 
 <nav class="pestanas-proyecto" aria-label="Tablas">
   {% for clave, nombre, cantidad in pestanas %}
@@ -77,7 +106,7 @@
     </tr></thead>
     <tbody>
       {% for t, estado, valores in filas %}
-        <tr class="{{ estado }}">{% for v in valores %}<td>{{ v }}</td>{% endfor %}</tr>
+        <tr class="{{ estado }}" data-href="{% url 'licencias:tramite' t.pk %}" title="Abrir el trámite">{% for v in valores %}<td>{% if forloop.first %}<a href="{% url 'licencias:tramite' t.pk %}">{{ v }}</a>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>
       {% empty %}
         <tr><td colspan="{{ encabezados|length }}" class="tenue">No hay trámites{% if filtros.q or filtros.municipio or filtros.tipo_documento %} con esos filtros{% endif %}.</td></tr>
       {% endfor %}
@@ -98,8 +127,13 @@
 {% endblock %}
 
 {% block scripts %}
+{% if perms.licencias.add_tramite %}<script src="{% static 'licencias/pegar.js' %}"></script>{% endif %}
 <script>
   // Las listas filtran al elegir; los textos y fechas, con Enter o «Filtrar».
   document.querySelectorAll("#filtros-licencias select").forEach((s) => s.addEventListener("change", () => s.form.submit()));
+  // Clic en una fila = abrir el trámite.
+  document.querySelectorAll(".tabla-licencias tr[data-href]").forEach((fila) => fila.addEventListener("click", (e) => {
+    if (!e.target.closest("a")) window.location = fila.dataset.href;
+  }));
 </script>
 {% endblock %}

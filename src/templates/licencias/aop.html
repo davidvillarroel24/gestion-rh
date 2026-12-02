@@ -1,0 +1,68 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}{{ aop.nombre }}{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:inicio' %}">← Trámites</a></p>
+<header class="cabecera-licencias">
+  <div>
+    <div class="tenue">Ficha de la AOP · {{ filas|length }} trámite{{ filas|length|pluralize }}</div>
+    <h1>{{ aop.nombre }}</h1>
+  </div>
+  {% if perms.licencias.add_tramite %}<a class="boton" href="{% url 'licencias:nuevo' %}?aop={{ aop.pk }}">+ Nuevo trámite de esta AOP</a>{% endif %}
+</header>
+
+{% if parecidas %}<p class="mensaje aviso">AOP con nombres parecidos (¿duplicadas?):
+  {% for a in parecidas %}<a href="{% url 'licencias:aop' a.pk %}">{{ a.nombre }}</a>{% if not forloop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+
+<section class="tarjeta-seccion">
+  <h2>Trámites</h2>
+  <div class="tabla-desplazable">
+  <table class="tabla tabla-licencias">
+    <thead><tr>{% for e in encabezados %}<th>{{ e }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for t, estado, valores in filas %}
+      <tr class="{{ estado }} fila-enlace" data-href="{% url 'licencias:tramite' t.pk %}">{% for v in valores %}<td>{% if forloop.first %}<a href="{% url 'licencias:tramite' t.pk %}">{{ v|default_if_none:"" }}</a>{% else %}{% if v.year %}{{ v|date:"d/m/Y" }}{% else %}{{ v|default_if_none:"" }}{% endif %}{% endif %}</td>{% endfor %}</tr>
+    {% empty %}<tr><td colspan="{{ encabezados|length }}" class="tenue">Sin trámites.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="tarjeta-seccion">
+  <form method="post" class="form-proyecto" novalidate>
+    {% csrf_token %}
+    <p class="tenue">Estos datos valen para todos los trámites de la AOP.</p>
+    <fieldset {% if not puede_editar %}disabled{% endif %}>
+      {% include "licencias/_campos.html" %}
+    </fieldset>
+    {% if puede_editar %}<div class="acciones-guardar"><button class="boton" type="submit">Guardar datos de la AOP</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="tarjeta-seccion">
+  <h2>Historial de la AOP</h2>
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Cambios</th></tr></thead>
+    <tbody>
+    {% for h in historial %}
+      <tr><td>{{ h.fecha|date:"d/m/Y H:i" }}</td><td>{{ h.usuario|default:"—" }}</td><td>{{ h.accion }}</td><td class="cambios">{{ h.cambios }}</td></tr>
+    {% empty %}<tr><td colspan="4" class="tenue">Sin cambios registrados.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'proyectos/editar.js' %}"></script>
+<script src="{% static 'licencias/tramite.js' %}"></script>
+{% endblock %}

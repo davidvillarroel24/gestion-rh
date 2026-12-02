@@ -3,7 +3,7 @@
 {% block titulo %}{% if usuario %}Editar usuario{% else %}Nuevo usuario{% endif %}{% endblock %}
 
 {% block pagina %}
-<p><a href="{% url 'core:usuarios' %}">← Usuarios</a></p>
+<p class="migas"><a class="volver" href="{% url 'core:usuarios' %}">← Usuarios</a></p>
 <h1>{% if usuario %}{{ usuario }}{% else %}Nuevo usuario{% endif %}</h1>
 
 <form method="post" class="tarjeta-seccion form-usuario" novalidate>
@@ -22,20 +22,28 @@
   </fieldset>
 
   <fieldset>
-    <legend>Rol y acceso</legend>
+    <legend>Acceso</legend>
     <div class="rejilla">
-      <label>{{ form.rol.label }} *{{ form.rol }}{% for e in form.rol.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>
+      {% if form.rol %}<label>{{ form.rol.label }}{{ form.rol }}{% for e in form.rol.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>{% endif %}
+      {% if form.rol_licencias %}<label>{{ form.rol_licencias.label }}{{ form.rol_licencias }}{% for e in form.rol_licencias.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>{% endif %}
       <label class="casilla">{{ form.is_active }} {{ form.is_active.label }}{% for e in form.is_active.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>
     </div>
+    <p class="tenue ayuda-roles">Al iniciar sesión: con rol en proyectos entra al <strong>visor</strong>; solo con rol en licencias entra directo a <strong>Licencias</strong> (sin mapa); con los dos, al visor, con el botón de Licencias.</p>
     <ul class="tenue ayuda-roles">
-      <li><strong>Administrador</strong>: todo, incluidos los usuarios.</li>
+      {% if form.rol %}
+      <li><strong>Administrador</strong>: crea y gestiona usuarios (no licencias). Sin áreas marcadas, todos los proyectos y catálogos; con áreas, solo esas (administrador de área: sus usuarios solo pueden tener esas áreas).</li>
       <li><strong>Técnico de unidad</strong>: sus áreas (riego, residuos, forestación…), en todos los municipios.</li>
-      <li><strong>Encargado municipal</strong>: sus municipios; carga mediciones, bitácora y documentos.</li>
-      <li><strong>Funcionario de licencias</strong>: licencias ambientales (módulo en preparación).</li>
-      <li><strong>Consulta</strong>: ve todo, no modifica nada.</li>
+      {% if encargado in nombres_rol.values %}<li><strong>Encargado municipal</strong>: sus municipios; carga mediciones, bitácora y documentos.</li>{% endif %}
+      {% if "Consulta" in nombres_rol.values %}<li><strong>Consulta</strong>: ve todos los proyectos, no modifica nada.</li>{% endif %}
+      {% endif %}
+      {% if form.rol_licencias %}
+      <li><strong>Administrador de licencias</strong>: todas las columnas, papelera, importación, configuración y usuarios de licencias.</li>
+      <li><strong>Funcionario de licencias</strong>: registra trámites (recepción) y ve las columnas que le habilite el administrador.</li>
+      {% endif %}
     </ul>
   </fieldset>
 
+  {% if form.unidades %}
   <fieldset id="bloque-unidades">
     <legend>{{ form.unidades.label }}</legend>
     <small class="tenue">{{ form.unidades.help_text }}</small>
@@ -43,15 +51,21 @@
     {% for e in form.unidades.errors %}<small class="error">{{ e }}</small>{% endfor %}
   </fieldset>
 
+  {% if form.municipios %}
   <fieldset id="bloque-municipios">
     <legend>{{ form.municipios.label }}</legend>
     <small class="tenue">{{ form.municipios.help_text }}</small>
     <div class="casillas municipios">{{ form.municipios }}</div>
     {% for e in form.municipios.errors %}<small class="error">{{ e }}</small>{% endfor %}
   </fieldset>
+  {% endif %}
+  {% endif %}
 
-  <fieldset>
-    <legend>{% if usuario %}Cambiar contraseña{% else %}Contraseña{% endif %}</legend>
+  {% if form.contrasena %}
+  <fieldset id="clave">
+    <legend>{% if usuario %}Restablecer contraseña{% else %}Contraseña inicial{% endif %}</legend>
+    <p class="tenue">{% if usuario %}Por si la olvidó: póngale una provisoria y désela; al ingresar el sistema le pedirá una nueva. Se cierran sus sesiones abiertas.
+      {% else %}Désela al usuario: al ingresar por primera vez el sistema le pedirá una nueva, que solo él conocerá.{% endif %}</p>
     <div class="rejilla">
       <label>{{ form.contrasena.label }}{% if form.contrasena.field.required %} *{% endif %}{{ form.contrasena }}
         {% if form.contrasena.help_text %}<small class="tenue">{{ form.contrasena.help_text }}</small>{% endif %}
@@ -60,9 +74,31 @@
         {% for e in form.contrasena2.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>
     </div>
   </fieldset>
+  {% elif usuario %}
+  <p class="tenue">{% if usuario == user %}Su contraseña la cambia en «Cambiar contraseña» (arriba, junto a su nombre).
+    {% else %}La contraseña solo la restablece quien creó este usuario ({{ usuario.creado_por|default:"el superusuario" }}) o el superusuario.{% endif %}</p>
+  {% endif %}
 
   <button class="boton" type="submit">Guardar</button>
 </form>
+
+{% if usuario %}
+<section class="tarjeta-seccion">
+  <h2>Últimos accesos</h2>
+  <p class="tenue">{% if usuario.creado_por %}Creado por {{ usuario.creado_por }}{% if usuario.date_joined %} el {{ usuario.date_joined|date:"d/m/Y" }}{% endif %}. {% endif %}
+    {% if usuario.debe_cambiar_clave %}Todavía no cambió la contraseña que le dieron.{% endif %}
+    <a href="{% url 'core:accesos' %}?usuario={{ usuario.username|urlencode }}">Ver todos</a></p>
+  <table class="tabla">
+    <thead><tr><th>Fecha</th><th>Evento</th><th>IP</th><th>Navegador</th></tr></thead>
+    <tbody>
+    {% for a in accesos %}
+      <tr><td>{{ a.fecha|date:"d/m/Y H:i" }}</td><td>{{ a.get_evento_display }}{% if a.actor %} (por {{ a.actor }}){% endif %}</td>
+        <td>{{ a.ip|default:"—" }}</td><td class="tenue">{{ a.navegador|truncatechars:70 }}</td></tr>
+    {% empty %}<tr><td colspan="4" class="tenue">Sin accesos registrados.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <style>
   .form-usuario fieldset { margin: 0 0 6px; padding: 10px 14px; border: 1px solid #e1e5ea; border-radius: 6px; }
@@ -76,14 +112,16 @@
 </style>
 {{ nombres_rol|json_script:"nombres-rol" }}
 <script>
-  // Muestra solo el alcance que usa el rol elegido (los dos si no hay rol).
+  // Muestra solo el alcance que usa el rol elegido: áreas (técnico, administrador) o municipios (encargado).
   (function () {
     const rol = document.querySelector("[name=rol]");
+    if (!rol) return; // el Administrador de licencias no asigna roles de proyectos
     const nombres = JSON.parse(document.getElementById("nombres-rol").textContent);
     function actualizar() {
       const elegido = nombres[rol.value] || "";
-      document.getElementById("bloque-unidades").hidden = elegido !== "" && elegido !== "{{ tecnico }}";
-      document.getElementById("bloque-municipios").hidden = elegido !== "" && elegido !== "{{ encargado }}";
+      document.getElementById("bloque-unidades").hidden = elegido !== "{{ tecnico }}" && elegido !== "{{ administrador }}";
+      const municipios = document.getElementById("bloque-municipios");
+      if (municipios) municipios.hidden = elegido !== "{{ encargado }}";
     }
     rol.addEventListener("change", actualizar);
     actualizar();

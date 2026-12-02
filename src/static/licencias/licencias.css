@@ -32,3 +32,82 @@
 .tabla-licencias td { white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 
 .paginacion { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 12px; font-size: 0.9rem; }
+
+/* Formulario de trámite y ficha de la AOP (11.3) */
+
+
+.form-tramite h3, .form-proyecto h3 { margin: 18px 0 8px; font-size: 1rem; color: #3e4c59; }
+.form-tramite h3:first-of-type { margin-top: 0; }
+.mensaje.aviso, .mensaje.por_vencer { background: #fff3cd; }
+.mensaje.vencido { background: #f8d7da; }
+.con-sugerencias { position: relative; }
+.sugerencias { position: absolute; top: 100%; left: 0; right: 0; z-index: 10; max-height: 280px; overflow-y: auto; margin: 2px 0 0; padding: 4px 0;
+  list-style: none; background: #fff; border: 1px solid #cbd2d9; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }
+.tarjeta-seccion .sugerencias button { display: block; width: 100%; margin: 0; padding: 6px 10px; text-align: left; font: inherit; font-size: 0.9rem;
+  color: #1f2933; background: none; border: 0; border-radius: 0; cursor: pointer; }
+.tarjeta-seccion .sugerencias button:hover, .tarjeta-seccion .sugerencias button:focus { background: #e3f2ec; }
+.parecidas { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 0.85rem; color: #616e7c; }
+.tarjeta-seccion .enlace { margin: 0; padding: 1px 6px; font: inherit; color: #0b6e4f; background: #f1f5f4; border: 1px solid #cfe3db; border-radius: 4px; cursor: pointer; }
+.tarjeta-seccion .enlace.elegida { background: #0b6e4f; color: #fff; }
+.tarjeta-seccion .casilla { display: flex; flex-direction: row; gap: 6px; align-items: center; font-size: 0.88rem; }
+.tarjeta-seccion .casilla input { width: auto; }
+.fila-enlace, .tabla-licencias tbody tr[data-href] { cursor: pointer; }
+.tabla-licencias tbody tr[data-href]:hover td { background: rgba(11, 110, 79, 0.06); }
+
+/* Fila «Pegar desde Excel» (11.4) */
+.ingreso { margin-bottom: 14px; border-top: 3px solid #0b6e4f; }
+.ingreso-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 8px; }
+.ingreso-cabecera h2 { margin: 0; font-size: 1.1rem; }
+.ingreso-cabecera .tenue { font-size: 0.85rem; }
+.selector-destino { display: inline-flex; border: 1px solid #0b6e4f; border-radius: 6px; overflow: hidden; }
+.tarjeta-seccion .selector-destino label { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 6px 12px;
+  font-size: 0.9rem; color: #0b6e4f; cursor: pointer; }
+.selector-destino label:has(input:checked) { background: #0b6e4f; color: #fff; }
+.selector-destino input { position: absolute; opacity: 0; pointer-events: none; }
+.selector-destino label:has(input:focus-visible) { outline: 2px solid #f0b429; outline-offset: -2px; }
+kbd { padding: 0 4px; border: 1px solid #cbd2d9; border-bottom-width: 2px; border-radius: 3px; font-size: 0.8em; background: #fff; }
+
+.grilla-pegar { font-size: 0.84rem; }
+.grilla-pegar th { white-space: nowrap; font-size: 0.78rem; }
+.grilla-pegar td[data-campo] { min-width: 90px; max-width: 280px; padding: 5px 6px; border: 1px solid #d9e2ec; background: #fff; outline: none;
+  white-space: normal; word-break: break-word; }
+.grilla-pegar td[data-campo="aop"], .grilla-pegar td[data-campo="representante"] { min-width: 200px; }
+.grilla-pegar td[data-campo]:focus { box-shadow: inset 0 0 0 2px #0b6e4f; }
+.grilla-pegar .ignorada, .grilla-pegar td.ignorada { color: #9aa5b1; background: #f5f7fa; min-width: 40px; }
+.grilla-pegar td[data-campo="numero"]:empty::before { content: attr(data-sugerido); color: #9aa5b1; }
+.grilla-pegar td.error { background: #f8d7da; }
+.grilla-pegar td.aviso { background: #fff3cd; }
+.grilla-pegar .num-fila { color: #9aa5b1; text-align: right; width: 1%; }
+.grilla-pegar .acciones-fila { white-space: nowrap; }
+.tarjeta-seccion .grilla-pegar .quitar { margin: 0; padding: 0 7px; font-size: 1rem; line-height: 1.4; color: #616e7c; background: none;
+  border: 1px solid #cbd2d9; border-radius: 4px; cursor: pointer; }
+.etiqueta-aop { margin-right: 6px; padding: 1px 6px; font-size: 0.75rem; color: #0b6e4f; background: #e3f2ec; border-radius: 9px; }
+.mensajes-pegar { margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.86rem; }
+.mensajes-pegar li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0; padding: 5px 8px; border-radius: 5px; }
+.mensajes-pegar li.error { background: #f8d7da; }
+.mensajes-pegar li.aviso { background: #fff3cd; }
+.ingreso-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.tarjeta-seccion .ingreso-acciones .boton { margin: 0; }
+.estado-pegar.error { color: #a61b29; }
+.estado-pegar.aviso { color: #8d6708; }
+.estado-pegar.correcto { color: #0b6e4f; }
+
+/* Importar (administrador) */
+.form-subir { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.tarjeta-seccion .form-subir .boton, .acciones-carga .boton { margin: 0; }
+.en-linea { display: inline; }
+.acciones-carga { display: flex; gap: 6px; flex-wrap: wrap; }
+.rejilla-opciones { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: end; }
+.tarjeta-seccion .rejilla-opciones label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.tarjeta-seccion .rejilla-opciones label.casilla { flex-direction: row; align-items: center; }
+.rejilla-opciones select, .tabla-mapeo select { padding: 5px 6px; border: 1px solid #cbd2d9; border-radius: 4px; font: inherit; }
+.tabla-mapeo tr.ignorada td { color: #9aa5b1; }
+.resumen-importacion { margin: 0 0 8px; padding-left: 18px; }
+.resumen-importacion .error, .lista-errores { color: #a61b29; }
+.lista-errores { max-height: 260px; overflow-y: auto; font-size: 0.86rem; }
+.en-proceso h2 { color: #0b6e4f; }
+.barra-espera { height: 6px; overflow: hidden; background: #e3f2ec; border-radius: 3px; }
+.barra-espera span { display: block; width: 30%; height: 100%; background: #0b6e4f; border-radius: 3px; animation: espera 1.6s ease-in-out infinite; }
+@keyframes espera { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.cabecera-licencias > .boton { margin: 0; text-decoration: none; }
+.tarjeta-seccion .form-subir input[type="file"] { width: auto; margin: 0; flex: 0 1 auto; }

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block titulo %}Cambiar contraseña{% endblock %}
+
+{% block contenido %}
+<main class="tarjeta">
+  <h1>Cambiar contraseña</h1>
+  {% if obligatorio %}
+    <p class="sub">Hola, {{ user.get_full_name|default:user.username }}. Antes de continuar, ponga una contraseña que solo usted conozca.</p>
+  {% else %}
+    <p class="sub">{{ user.get_full_name|default:user.username }}</p>
+  {% endif %}
+
+  {% for e in form.non_field_errors %}<p class="error">{{ e }}</p>{% endfor %}
+
+  <form method="post">
+    {% csrf_token %}
+    {% for campo in form %}
+      <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+      {{ campo }}
+      {% for e in campo.errors %}<p class="error">{{ e }}</p>{% endfor %}
+    {% endfor %}
+    <p class="ayuda-clave">Al menos 8 caracteres; que no sea solo números, ni parecida a su nombre de usuario, ni una muy común.</p>
+    <button type="submit">Guardar contraseña</button>
+  </form>
+  <form method="post" action="{% url 'core:salir' %}" class="salir-clave">
+    {% csrf_token %}
+    {% if not obligatorio %}<a href="{% url 'core:inicio' %}">Volver</a> · {% endif %}<button type="submit" class="enlace">Salir</button>
+  </form>
+</main>
+<style>
+  .ayuda-clave { font-size: 0.82rem; color: #616e7c; margin: 4px 0 10px; }
+  .salir-clave { margin-top: 12px; text-align: center; font-size: 0.9rem; }
+  .salir-clave .enlace { display: inline; width: auto; margin: 0; padding: 0; background: none; border: 0; color: #0b6e4f;
+    font: inherit; text-decoration: underline; cursor: pointer; }
+</style>
+{% endblock %}

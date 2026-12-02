@@ -11,7 +11,7 @@
 
 {% block pagina %}
 {% with r=importacion.resumen %}
-<p><a href="{% url 'importador:inicio' %}">← Importaciones</a></p>
+<p class="migas"><a class="volver" href="{% url 'importador:inicio' %}">← Importaciones</a></p>
 <h1>{{ importacion.nombre_archivo }}</h1>
 <p>
   <span class="estado estado-{{ importacion.estado }}">{{ importacion.get_estado_display }}</span>

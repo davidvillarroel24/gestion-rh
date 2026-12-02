@@ -7,6 +7,7 @@ class CoreConfig(AppConfig):
     verbose_name = "Núcleo"
 
     def ready(self):
+        from . import accesos  # noqa: F401  (registra ingresos, salidas e intentos fallidos)
         from .roles import sincronizar_roles
 
         # Después de cada migrate: crea/actualiza los grupos de roles con sus permisos.

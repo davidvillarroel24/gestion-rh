@@ -6,7 +6,7 @@ así lo que se descarga es exactamente lo que se ve.
 
 from datetime import date, timedelta
 
-from django.db.models import Q
+from django.db.models import F, Q
 
 from core import alcance
 
@@ -106,9 +106,9 @@ def consulta(usuario, parametros):
     orden = parametros.get("orden", "")
     campo = ORDEN.get(orden.lstrip("-"))
     if campo and orden.lstrip("-") in permitidas:
-        qs = qs.order_by(("-" if orden.startswith("-") else "") + campo, "-id")
+        qs = qs.order_by(F(campo).desc(nulls_last=True) if orden.startswith("-") else F(campo).asc(nulls_last=True), "-id")
     else:
-        qs = qs.order_by("-fecha_presentacion", "-id")
+        qs = qs.order_by(F("fecha_presentacion").desc(nulls_last=True), "-id")  # sin fecha, al final
     return qs.distinct(), pestana
 
 
@@ -142,7 +142,9 @@ def _persona(p):
 def valor(tramite, clave, ctx):
     t = tramite
     if clave == "municipios":
-        return ", ".join(m.nombre for m in t.aop.municipios.all())
+        return ", ".join(m.nombre for m in t.aop.municipios.all()) or _original(t, "municipios")
+    if clave == "correo":
+        return t.aop.representante.correo if t.aop.representante else ""
     if clave == "mes":
         return t.fecha_presentacion.month if t.fecha_presentacion else None
     if clave == "anio":

@@ -188,7 +188,7 @@ COLUMNAS = [
     ("id", "ID"), ("numero", "Número"), ("municipios", "Municipio"), ("numero_asignado", "Número asignado"),
     ("fecha_presentacion", "Fecha de presentación"), ("mes", "Mes"), ("anio", "Año"), ("aop", "AOP"),
     ("tipo_documento", "Tipo de documento"), ("gestion_documento", "Gestión del documento"),
-    ("representante", "Representante legal"), ("consultor", "Consultor"), ("telefono", "Teléfono"),
+    ("representante", "Representante legal"), ("consultor", "Consultor"), ("telefono", "Teléfono"), ("correo", "Correo del representante"),
     ("tipo_ingreso", "Tipo de ingreso"), ("tecnico", "Técnico"), ("legal", "Legal"),
     ("categoria", "Categoría / resultado"), ("fecha_resultado", "Fecha del resultado"), ("entregado", "Entregado"),
     ("fecha_recepcion", "Fecha de recepción"), ("nro_recepcion", "N.º de recepción"), ("vencimiento", "Vence"),
@@ -196,7 +196,7 @@ COLUMNAS = [
 ]
 # Las mismas que el «Funcionario» veía en la app de Apps Script (sin técnico, legal, resultado ni firma).
 COLUMNAS_FUNCIONARIO_INICIALES = ["id", "numero", "municipios", "numero_asignado", "fecha_presentacion", "mes", "anio",
-                                  "aop", "tipo_documento", "representante", "consultor", "telefono"]
+                                  "aop", "tipo_documento", "representante", "consultor", "telefono", "correo"]
 
 
 def _columnas_iniciales():

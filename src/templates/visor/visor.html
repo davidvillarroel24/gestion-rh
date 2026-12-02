@@ -77,8 +77,10 @@
       importar: "{% url 'importador:inicio' %}",
       reportes: "{% url 'reportes:pagina' %}",
       usuarios: "{% url 'core:usuarios' %}",
+      licencias: "{% url 'licencias:inicio' %}",
       proyectos: "{% url 'proyectos:nuevo' %}".replace("nuevo/", ""),
       salir: "{% url 'core:salir' %}",
+      miCuenta: "{% url 'core:mi_cuenta' %}",
       usuario: "{{ user.get_username|escapejs }}"
     };
   </script>

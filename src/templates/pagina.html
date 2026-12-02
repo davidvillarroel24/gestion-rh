@@ -13,13 +13,28 @@
     <a href="{% url 'importador:inicio' %}">Importaciones</a>
     {% endif %}
     {% if ve_licencias %}<a href="{% url 'licencias:inicio' %}">Licencias</a>{% endif %}
-    {% if administra_licencias %}<a href="{% url 'licencias:configuracion' %}">Configuración</a>{% endif %}
-    {% if es_administrador %}<a href="{% url 'core:usuarios' %}">Usuarios</a>{% endif %}
+    {% if administra_licencias %}<a href="{% url 'licencias:configuracion' %}">{% if ve_proyectos %}Config. licencias{% else %}Configuración{% endif %}</a>{% endif %}
+    {% if es_administrador or administra_licencias %}<a href="{% url 'core:usuarios' %}">Usuarios</a>{% endif %}
   </nav>
-  <span class="usuario">{{ user.get_full_name|default:user.username }}</span>
+  <span class="usuario">
+    <a href="{% url 'core:mi_cuenta' %}" title="Mi cuenta: mis datos y mi contraseña">{{ user.get_full_name|default:user.username }}</a>
+    <form method="post" action="{% url 'core:salir' %}">{% csrf_token %}<button type="submit">Salir</button></form>
+  </span>
 </header>
 <main class="pagina">
   {% for m in messages %}<p class="mensaje {{ m.tags }}">{{ m }}</p>{% endfor %}
   {% block pagina %}{% endblock %}
 </main>
+<script>
+  // «← volver»: si se llegó desde esa misma página (p. ej. la tabla filtrada), vuelve a ella tal como estaba.
+  document.querySelectorAll("a.volver").forEach((a) => a.addEventListener("click", (e) => {
+    try {
+      const desde = new URL(document.referrer);
+      if (desde.origin === location.origin && desde.pathname === new URL(a.href).pathname) {
+        e.preventDefault();
+        history.back();
+      }
+    } catch { /* sin referrer: sigue el enlace */ }
+  }));
+</script>
 {% endblock %}

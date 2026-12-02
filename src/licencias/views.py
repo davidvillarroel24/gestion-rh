@@ -23,7 +23,7 @@ from core import alcance
 
 from territorio.models import Municipio
 
-from . import tabla
+from . import carga, tabla
 from .models import COLUMNAS, Categoria, ConfiguracionLicencias, Feriado, TipoDocumentoAmbiental, TipoIngreso, Tramite
 
 POR_PAGINA = 50
@@ -94,6 +94,11 @@ def inicio(request):
         "categorias": Categoria.objects.order_by("nombre"), "tipos_ingreso": TipoIngreso.objects.order_by("nombre"),
         "tecnicos": vigentes.exclude(tecnico="").values_list("tecnico", flat=True).distinct().order_by("tecnico"),
         "legales": vigentes.exclude(legal="").values_list("legal", flat=True).distinct().order_by("legal"),
+        # Fila «Pegar desde Excel» sobre la tabla (11.4): columnas en el orden de la planilla del CD.
+        "pegar": {"columnas": {d: [{"campo": c, "titulo": carga.TITULO[c]} for c in cols] for d, cols in carga.FILA_PEGAR.items()},
+                  "siguiente": {d: carga.siguiente_numero(d) for d in carga.FILA_PEGAR},
+                  "destino": "consultas" if pestana == "consultas" else "tramites",
+                  "revisar": reverse("licencias:pegar_revisar"), "guardar": reverse("licencias:pegar_guardar")},
     })
 
 

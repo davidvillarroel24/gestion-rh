@@ -1,0 +1,128 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Importar {{ imp.nombre_archivo }}{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:importar' %}">← Importar</a></p>
+<h1>{{ imp.nombre_archivo }}</h1>
+
+{% if proceso %}
+  <section class="tarjeta-seccion en-proceso">
+    <h2>{% if proceso == "importando" %}Importando{% else %}Revirtiendo{% endif %} {{ imp.resumen.validas|default:"" }} filas…</h2>
+    <p>Las cargas grandes tardan unos minutos (el historial completo, unos 5). Puede cerrar esta página: sigue en el servidor.
+      Esta página se actualiza sola.</p>
+    <div class="barra-espera"><span></span></div>
+  </section>
+  <meta http-equiv="refresh" content="5">
+{% elif terminada %}
+  <p class="mensaje">Esta carga está {{ imp.get_estado_display|lower }}{% if imp.resumen.creados %}: {{ imp.resumen.creados }} trámites creados{% endif %}{% if imp.resumen.duplicadas %}, {{ imp.resumen.duplicadas }} filas omitidas porque ya existían{% endif %}.</p>
+  {% if otras_hojas %}
+  <section class="tarjeta-seccion">
+    <h2>Importar otra hoja de este archivo</h2>
+    <form method="post" action="{% url 'licencias:otra_hoja' imp.pk %}" class="form-subir">
+      {% csrf_token %}
+      <select name="hoja">{% for h in otras_hojas %}<option>{{ h }}</option>{% endfor %}</select>
+      <button class="boton" type="submit">Revisar esa hoja</button>
+    </form>
+  </section>
+  {% endif %}
+  <p><a class="boton secundario" href="{% url 'licencias:importar' %}">Ver todas las cargas</a> <a class="boton secundario" href="{% url 'licencias:inicio' %}">Ir a los trámites</a></p>
+{% else %}
+<form method="post" class="form-importacion">
+  {% csrf_token %}
+  <section class="tarjeta-seccion">
+    <div class="rejilla-opciones">
+      <label>Hoja
+        <select name="hoja" onchange="this.form.submit()">{% for h in hojas %}<option {% if h == hoja %}selected{% endif %}>{{ h }}</option>{% endfor %}</select>
+      </label>
+      <label>Ingresar como
+        <select name="destino">{% for clave, nombre in destinos.items %}<option value="{{ clave }}" {% if clave == destino %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>
+      </label>
+      <label class="casilla"><input type="checkbox" name="omitir_duplicados" {% if omitir %}checked{% endif %}>
+        Omitir filas que ya existen (misma AOP con la misma fecha y tipo de documento, o con el mismo N.º de folder en el mismo año)</label>
+    </div>
+    <p class="tenue">Encabezados en la fila {{ fila_encabezados }} · {{ total }} fila{{ total|pluralize }} con datos.
+      {% if planilla %}<strong>Planilla de la app anterior ({{ planilla|upper }})</strong>: sus columnas se asignan por lo que contienen
+      («Entrega» = tipo de ingreso, «Estado_Doc» = resultado, «Firma» = recepción…).{% endif %}</p>
+  </section>
+
+  <section class="tarjeta-seccion">
+    <h2>A qué campo va cada columna</h2>
+    <p class="tenue">Asignado por el nombre del encabezado. Cambie lo que no corresponda y pulse «Revisar de nuevo».</p>
+    <div class="tabla-desplazable">
+    <table class="tabla tabla-mapeo">
+      <thead><tr><th>Columna de la planilla</th><th>Ejemplos</th><th>Va a</th></tr></thead>
+      <tbody>
+      {% for j, encabezado, campo, ejemplos in columnas %}
+        <tr class="{% if campo == 'ignorar' %}ignorada{% endif %}">
+          <td><strong>{{ encabezado }}</strong></td>
+          <td class="tenue">{{ ejemplos|join:" · "|truncatechars:90 }}</td>
+          <td><select name="mapeo">{% for clave, titulo in campos %}<option value="{{ clave }}" {% if clave == campo %}selected{% endif %}>{{ titulo }}</option>{% endfor %}</select></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="tarjeta-seccion">
+    <h2>Resultado de la revisión</h2>
+    <ul class="resumen-importacion">
+      <li><strong>{{ validas }}</strong> fila{{ validas|pluralize }} para importar{% if con_avisos %}, de ellas <strong>{{ con_avisos }}</strong> con valores que no coinciden con la configuración (se guardan con su texto original para el revisor de datos){% endif %}.</li>
+      {% if duplicadas %}<li><strong>{{ duplicadas }}</strong> ya existían (se omiten).</li>{% endif %}
+      {% if n_errores %}<li class="error"><strong>{{ n_errores }}</strong> con errores (no se importan).</li>{% endif %}
+    </ul>
+    {% if errores %}
+      <details open><summary>Filas con errores</summary>
+        <ul class="lista-errores">{% for n, texto in errores %}<li>Fila {{ n }}: {{ texto }}</li>{% endfor %}</ul>
+      </details>
+    {% endif %}
+    {% if muestra %}
+      <details><summary>Primeras filas tal como se guardarán</summary>
+        <div class="tabla-desplazable">
+        <table class="tabla tabla-licencias">
+          <thead><tr><th>Fila</th><th>AOP</th><th>Municipios</th><th>Fecha</th><th>Tipo</th><th>Ingreso</th><th>Resultado</th><th>Avisos</th></tr></thead>
+          <tbody>
+          {% for n, d, avisos in muestra %}
+            <tr class="{% if avisos %}por_vencer{% endif %}"><td>{{ n }}</td><td>{{ d.aop_nombre }}</td><td>{{ d.municipios|join:", " }}</td>
+              <td>{{ d.fecha_presentacion|date:"d/m/Y" }}</td><td>{{ d.tipo_documento|default:"" }}</td><td>{{ d.tipo_ingreso|default:"" }}</td>
+              <td>{{ d.categoria|default:"" }}</td><td>{{ avisos.values|join:" " }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+      </details>
+    {% endif %}
+  </section>
+
+  <div class="acciones-guardar">
+    <button class="boton secundario" type="submit" name="revisar" value="1">Revisar de nuevo</button>
+    <button class="boton" type="submit" name="importar" value="1" {% if not validas %}disabled{% endif %}
+      {% if validas > 1500 %}data-confirmar="Son {{ validas }} filas: la importación seguirá en el servidor unos minutos. ¿Importar?"{% endif %}>Importar {{ validas }} fila{{ validas|pluralize }}</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll("[data-confirmar]").forEach((b) => b.addEventListener("click", (e) => {
+    if (!confirm(b.dataset.confirmar)) e.preventDefault();
+  }));
+  // Revisar miles de filas tarda unos segundos: se avisa para que no se pulse dos veces.
+  document.querySelector(".form-importacion")?.addEventListener("submit", (e) => {
+    e.target.querySelectorAll("button[type=submit]").forEach((b) => { b.disabled = true; });
+    const aviso = document.createElement("p");
+    aviso.className = "mensaje";
+    aviso.textContent = "Procesando el archivo… (con miles de filas tarda unos segundos)";
+    e.target.prepend(aviso);
+  });
+</script>
+{% endblock %}

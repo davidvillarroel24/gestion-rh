@@ -32,7 +32,8 @@ def _es_admin(usuario):
 
 
 def _importaciones_visibles(usuario):
-    qs = Importacion.objects.select_related("usuario")
+    # Las cargas de licencias se ven y se revierten en /licencias/importar/ (módulo separado, D32).
+    qs = Importacion.objects.select_related("usuario").exclude(destino__startswith="licencias")
     return qs if _es_admin(usuario) else qs.filter(usuario=usuario)
 
 
