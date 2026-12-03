@@ -139,7 +139,7 @@ def ficha_tecnica(request):
         "titulo_sugerido": ficha.titulo_sugerido(lista) if lista else "",
         "con_mapa": request.GET.get("mapa", "1") == "1", "maximo": ficha.MAXIMO_SEPARADAS,
         "recortadas": modo == "separado" and len(lista) > ficha.MAXIMO_SEPARADAS,
-        "geojson": [f["geojson"] for f in fichas],
+        "geojson": [{"proyectos": f["geojson"], "limites": f["limites"]} for f in fichas],
     })
 
 

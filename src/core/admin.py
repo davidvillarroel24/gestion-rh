@@ -1,9 +1,11 @@
 from django import forms
 from django.contrib import admin
+from django.urls import reverse
+from django.utils.html import format_html
 from django.contrib.auth.admin import UserAdmin
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import Entidad, Persona, TipoDocumento, TipoEvento, TipoFuente, Unidad, Usuario
+from .models import Entidad, Logo, Persona, TipoDocumento, TipoEvento, TipoFuente, Unidad, Usuario
 from .texto import normalizar
 
 
@@ -76,3 +78,17 @@ class UsuarioAdmin(UserAdmin, SimpleHistoryAdmin):
     @admin.display(description="Roles")
     def roles(self, obj):
         return ", ".join(obj.groups.values_list("name", flat=True)) or "—"
+
+
+@admin.register(Logo)
+class LogoAdmin(admin.ModelAdmin):
+    list_display = ["nombre", "vista", "orden", "activo"]
+    list_editable = ["orden", "activo"]
+    readonly_fields = ["vista"]
+    fields = ["nombre", "imagen", "vista", "orden", "activo"]
+
+    @admin.display(description="Vista previa")
+    def vista(self, obj):
+        if not obj.pk or not obj.imagen:
+            return "—"
+        return format_html('<img src="{}" style="max-height:60px;max-width:220px;background:#eee">', reverse("core:logo", args=[obj.pk]))

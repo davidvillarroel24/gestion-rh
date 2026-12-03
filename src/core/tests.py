@@ -236,3 +236,86 @@ class UsuariosTests(BaseRolesTests):
     def test_administrador_no_edita_superusuarios(self):
         root = Usuario.objects.create_superuser("root", password="clave-de-prueba-123")
         self.assertEqual(self.client.get(f"/usuarios/{root.pk}/").status_code, 404)
+
+
+PNG_1x1 = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                        "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+
+
+class LogoTests(BaseRolesTests):
+    """Logotipos para la imagen exportada del mapa: se suben en la administración y se sirven solo con sesión."""
+
+    def setUp(self):
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        carpeta = tempfile.TemporaryDirectory()
+        self.addCleanup(carpeta.cleanup)
+        ajuste = override_settings(MEDIA_ROOT=carpeta.name)
+        ajuste.enable()
+        self.addCleanup(ajuste.disable)
+        from .models import Logo
+
+        self.Logo = Logo
+        self.subir = lambda nombre, datos=PNG_1x1: SimpleUploadedFile(nombre, datos, content_type="image/png")
+        self.gobernacion = Logo.objects.create(nombre="Gobernación", imagen=self.subir("gober.png"), orden=1)
+        self.inactivo = Logo.objects.create(nombre="Viejo", imagen=self.subir("viejo.png"), orden=2, activo=False)
+
+    def test_se_sirve_con_sesion_y_su_tipo(self):
+        url = f"/logos/{self.gobernacion.pk}/"
+        self.assertEqual(self.client.get(url).status_code, 302, "sin sesión va al login")
+        self.client.force_login(self.crear("consulta", roles.CONSULTA))
+        r = self.client.get(url)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "image/png")
+        self.assertEqual(b"".join(r.streaming_content), PNG_1x1)
+
+    def test_solo_imagenes_y_hasta_2_mb(self):
+        logo = self.Logo(nombre="Script", imagen=self.subir("malo.svg"))
+        with self.assertRaises(ValidationError):
+            logo.full_clean()
+        logo = self.Logo(nombre="Grande", imagen=self.subir("grande.png", b"0" * (2 * 1024 * 1024 + 1)))
+        with self.assertRaises(ValidationError):
+            logo.full_clean()
+
+    def test_el_visor_recibe_los_activos_en_orden(self):
+        self.Logo.objects.create(nombre="Lema", imagen=self.subir("lema.png"), orden=0)
+        self.client.force_login(self.crear("consulta", roles.CONSULTA))
+        logos = self.client.get("/visor/api/config/").json()["logos"]
+        self.assertEqual([x["nombre"] for x in logos], ["Lema", "Gobernación"])
+        self.assertTrue(logos[1]["url"].startswith(f"/logos/{self.gobernacion.pk}/?v="))
+
+    def test_se_administran_desde_el_visor_sin_la_administracion(self):
+        import json
+        import os
+
+        api = "/visor/api/logos/"
+        self.client.force_login(self.crear("consulta", roles.CONSULTA))
+        self.assertFalse(self.client.get("/visor/api/config/").json()["permisos"]["logos"])
+        self.assertEqual(self.client.get(api).status_code, 403)
+        self.assertEqual(self.client.post(api, {"nombre": "X", "imagen": self.subir("x.png")}).status_code, 403)
+
+        self.client.force_login(self.crear("tecnico", roles.TECNICO))
+        self.assertTrue(self.client.get("/visor/api/config/").json()["permisos"]["logos"])
+        self.assertEqual([x["nombre"] for x in self.client.get(api).json()], ["Gobernación", "Viejo"], "incluye inactivos")
+        # Subir: queda último; lo que no es imagen se rechaza.
+        r = self.client.post(api, {"nombre": "Escudo", "imagen": self.subir("escudo.png")})
+        self.assertEqual(r.status_code, 201)
+        nuevo = self.Logo.objects.get(pk=r.json()["id"])
+        self.assertEqual((nuevo.nombre, nuevo.orden, nuevo.activo), ("Escudo", 3, True))
+        self.assertEqual(self.client.post(api, {"imagen": self.subir("malo.svg")}).status_code, 400)
+        self.assertEqual(self.client.post(api, {"nombre": "Sin imagen"}).status_code, 400)
+        # Cambiar nombre, orden y activo.
+        r = self.client.patch(f"{api}{nuevo.pk}/", json.dumps({"nombre": "Escudo CBBA", "orden": 0, "activo": False}),
+                              content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+        nuevo.refresh_from_db()
+        self.assertEqual((nuevo.nombre, nuevo.orden, nuevo.activo), ("Escudo CBBA", 0, False))
+        # Borrar: también el archivo.
+        archivo = nuevo.imagen.path
+        self.assertTrue(os.path.exists(archivo))
+        self.assertEqual(self.client.delete(f"{api}{nuevo.pk}/").status_code, 200)
+        self.assertFalse(self.Logo.objects.filter(pk=nuevo.pk).exists())
+        self.assertFalse(os.path.exists(archivo))

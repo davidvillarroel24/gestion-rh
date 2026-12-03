@@ -3,7 +3,9 @@
 // static/js/selector-multiple.js); se envían como "1,3" y el servidor los toma como «cualquiera de».
 // Región → Provincia → Municipio van en cascada: cada lista solo ofrece lo compatible con lo ya elegido.
 
+import { recargarProyectos } from "./capas.js";
 import { emitir, estado } from "./estado.js";
+import { iniciarEtiquetas } from "./etiquetas.js";
 import { iniciarRellenoFiltro } from "./relleno-filtro.js";
 import { nodo } from "./ui.js";
 
@@ -40,8 +42,17 @@ export function iniciarFiltros() {
     <form class="formulario-filtros">
       ${LISTAS.map(([nombre, titulo]) => `<label>${titulo}<span data-selector="${nombre}"></span></label>`).join("")}
       <label>Texto<input name="q" type="search" placeholder="Código, nombre, comunidad, SISIN"></label>
-      <label class="relleno-filtro" title="Rellena los municipios donde están los proyectos filtrados. Sin filtros no rellena nada.">
+      <label class="relleno-filtro" title="El mapa y la leyenda muestran solo los proyectos que tienen ubicación dibujada y datos (meta o seguimiento); en unidades sin indicadores, basta la ubicación. Los demás siguen en la tabla de atributos.">
+        <input type="checkbox" name="soloCompletos"> En el mapa, solo proyectos con ubicación y datos</label>
+      <label class="relleno-filtro" title="Rellena las regiones, provincias o municipios (según las capas de Límites encendidas) donde hay proyectos de las capas de proyectos visibles, dentro de lo filtrado.">
+        <input type="checkbox" name="rellenoProyectos"> Relleno transparente en límites con proyecto <small></small></label>
+      <label class="relleno-filtro" title="Rellena las regiones, provincias o municipios (según las capas de Límites encendidas) donde están los proyectos filtrados. Sin filtros no rellena nada.">
         <input type="checkbox" name="relleno"> Relleno transparente en lo filtrado <small>(se ve al filtrar)</small></label>
+      <div class="fila-etiquetas">
+        <label class="relleno-filtro" title="Nombres de regiones, provincias y municipios sobre el mapa">
+          <input type="checkbox" name="etiquetas"> Etiquetas de nombres</label>
+        <button type="button" class="boton-icono" data-configurar-etiquetas title="Configurar etiquetas: niveles, tamaño, color y mover nombres"><i class="bi bi-gear"></i></button>
+      </div>
       <div style="display:flex;gap:6px;margin-top:8px">
         <button class="boton" type="submit">Aplicar</button>
         <button class="boton secundario" type="reset">Limpiar</button>
@@ -74,12 +85,20 @@ export function iniciarFiltros() {
     aplicar({});
   }, 0));
   let espera = null;
-  formulario.querySelectorAll("input").forEach((campo) => campo.addEventListener("input", () => {
+  // Solo el Texto espera a que se deje de escribir (las casillas de relleno y etiquetas no son filtros).
+  formulario.querySelectorAll("input[name=q]").forEach((campo) => campo.addEventListener("input", () => {
     clearTimeout(espera);
     espera = setTimeout(aplicarFormulario, 600);
   }));
   document.getElementById("filtros").replaceChildren(formulario);
-  iniciarRellenoFiltro(formulario.relleno);
+  formulario.soloCompletos.checked = estado.soloCompletos;
+  formulario.soloCompletos.addEventListener("change", () => {
+    estado.soloCompletos = formulario.soloCompletos.checked;
+    try { localStorage.setItem("visor.soloCompletos", estado.soloCompletos ? "1" : "0"); } catch { /* solo esta sesión */ }
+    recargarProyectos(); // y al terminar, la leyenda y los rellenos («proyectos-cargados»)
+  });
+  iniciarRellenoFiltro({ proyectos: formulario.rellenoProyectos, filtro: formulario.relleno });
+  iniciarEtiquetas(formulario.etiquetas, formulario.querySelector("[data-configurar-etiquetas]"));
 }
 
 export function aplicar(filtros) {

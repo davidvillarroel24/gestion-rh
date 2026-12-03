@@ -34,6 +34,8 @@ ROLES = {
         "core.tipoevento": EDITAR,
         "core.entidad": EDITAR,
         "core.persona": EDITAR,
+        # Logotipos de la imagen exportada del mapa (los suben desde el visor).
+        "core.logo": BORRAR,
         # Proyectos de sus unidades, con todo lo que cuelga de ellos. El proyecto
         # en sí no se borra (tiene borrado lógico); sus partes sí.
         "proyectos.*": BORRAR,

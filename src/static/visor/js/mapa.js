@@ -3,6 +3,7 @@
 import { emitir, estado, on } from "./estado.js";
 import { aUtm } from "./coordenadas.js";
 import { aviso } from "./ui.js";
+import { crearControlZoom } from "./zoom.js";
 
 let mapa = null;
 let capaBase = null;
@@ -13,7 +14,10 @@ let navegando = false;
 export const getMapa = () => mapa;
 
 export function crearMapa() {
-  mapa = L.map("mapa", { zoomControl: true, boxZoom: false });
+  // Zoom continuo (zoomSnap 0): la rueda acerca de a poco y una escala escrita (1:50.000) queda exacta;
+  // los botones + / − van de a medio nivel.
+  mapa = L.map("mapa", { zoomControl: false, boxZoom: false, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 120 });
+  crearControlZoom(mapa);
   mapa.createPane("limites").style.zIndex = 350;
   mapa.createPane("proyectos").style.zIndex = 450;
   mapa.createPane("puntos").style.zIndex = 460; // puntos siempre encima de polígonos: si no, quedan tapados y no se pueden pinchar
@@ -27,6 +31,8 @@ export function crearMapa() {
   mapa.on("moveend", registrarVista);
   mapa.on("mousemove", (e) => mostrarCoordenadas(e.latlng));
   mapa.on("zoomend moveend", mostrarEscala);
+  iniciarCampoEscala();
+  mostrarEscala();
   on("distribucion", () => setTimeout(() => mapa.invalidateSize(), 50));
   return mapa;
 }
@@ -35,7 +41,9 @@ export function setMapaBase(id) {
   const base = estado.config.mapas_base.find((b) => b.id === id);
   if (!base) return;
   capaBase?.remove();
-  capaBase = L.tileLayer(base.url, { attribution: base.atribucion, maxZoom: base.max_zoom, subdomains: "abc" }).addTo(mapa);
+  // crossOrigin: las teselas se piden con CORS para poder dibujarlas en la imagen exportada (todos los mapas base lo permiten).
+  capaBase = L.tileLayer(base.url, { attribution: base.atribucion, maxZoom: base.max_zoom, subdomains: "abc",
+                                     crossOrigin: "anonymous" }).addTo(mapa);
   capaBase.bringToBack();
   estado.mapaBase = id;
   document.getElementById("estado-mapa-base").textContent = `Mapa base: ${base.nombre}`;
@@ -119,11 +127,31 @@ function mostrarCoordenadas(latlng) {
     `${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)} &nbsp;|&nbsp; UTM ${utm.zona}: ${utm.este.toFixed(0)} E, ${utm.norte.toFixed(0)} N`;
 }
 
+// Escala nominal en pantalla (96 ppp) <-> nivel de zoom.
+const CIRCUNFERENCIA = 40075016.686;
+const cosLat = () => Math.cos((mapa.getCenter().lat * Math.PI) / 180);
+export const escalaActual = () => Math.round(((CIRCUNFERENCIA * cosLat()) / 2 ** (mapa.getZoom() + 8)) * 96 / 0.0254);
+export function irAEscala(denominador) {
+  if (!(denominador > 0)) return;
+  mapa.setZoom(Math.log2((CIRCUNFERENCIA * cosLat() * 96) / (0.0254 * denominador)) - 8);
+}
+
 function mostrarEscala() {
-  const lat = mapa.getCenter().lat;
-  const metrosPorPixel = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / 2 ** (mapa.getZoom() + 8);
-  const escala = Math.round((metrosPorPixel * 96) / 0.0254);
-  document.getElementById("estado-escala").textContent = `Escala ≈ 1:${escala.toLocaleString("es-BO")}`;
+  const campo = document.getElementById("estado-escala-valor");
+  if (campo && document.activeElement !== campo) campo.value = escalaActual().toLocaleString("es-BO");
+}
+
+function iniciarCampoEscala() {
+  const campo = document.getElementById("estado-escala-valor");
+  if (!campo) return;
+  campo.addEventListener("focus", () => campo.select());
+  campo.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      irAEscala(Number(campo.value.replace(/[^\d]/g, "")));
+      campo.blur();
+    } else if (e.key === "Escape") campo.blur();
+  });
+  campo.addEventListener("blur", mostrarEscala);
 }
 
 export function ajustarA(capas) {

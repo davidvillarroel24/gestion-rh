@@ -211,6 +211,25 @@ class FichaTests(ReportesBase):
         self.assertEqual(len(self.lista(programa=str(self.programa.pk))), 2)
         self.assertEqual([p.nombre for p in self.lista(ids=f"{otro.pk},x")], ["Otro"])
 
+    def test_mapa_con_municipios_y_sin_ubicacion(self):
+        from django.contrib.gis.geos import Point
+
+        from proyectos.models import Geometria, TipoElemento
+        f, = ficha.armar(self.lista())
+        self.assertEqual(sorted(x["properties"]["nombre"] for x in f["limites"]["features"]), ["Punata", "Tacachi"],
+                         "el contorno de sus municipios va siempre (si no hay ubicación, el mapa se encuadra ahí)")
+        self.assertEqual(f["geojson"]["features"], [])
+        self.assertEqual(len(f["sin_ubicacion"]), 2)
+        toma = TipoElemento.objects.get(nombre="Toma de agua")
+        Geometria.objects.create(proyecto=self.p1, tipo_elemento=toma, geom=Point(0.5, 0.5, srid=4326))
+        f, = ficha.armar(self.lista())
+        self.assertEqual([x["properties"]["unidad"] for x in f["geojson"]["features"]], ["Riego"], "para el ícono del punto")
+        self.assertEqual(f["sin_ubicacion"], [self.p2.codigo])
+        self.client.force_login(self.tec)
+        r = self.client.get("/reportes/ficha/", {"ids": self.p2.pk})
+        self.assertContains(r, "aún no tiene ubicación dibujada")
+        self.assertContains(r, '"limites"')
+
     def test_vistas(self):
         self.client.force_login(self.tec)
         r = self.client.get("/reportes/ficha/", {"programa": self.programa.pk, "titulo": "Reservorios", "modo": "separado"})

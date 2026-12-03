@@ -2,9 +2,10 @@
 // - Proyectos: una capa por unidad, con las geometrías filtradas.
 // - Límites: departamento, regiones, provincias y municipios (simplificados según el zoom).
 
-import { emitir, estado, on } from "./estado.js";
+import { emitir, estado, on, parametrosMapa } from "./estado.js";
 import { get } from "./api.js";
 import { ajustarA, getMapa } from "./mapa.js";
+import { iconoPunto } from "./simbolos.js";
 import { aviso, esc } from "./ui.js";
 
 const COLORES = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "#e377c2", "#17becf"];
@@ -56,11 +57,27 @@ function estilo(feature, opacidad) {
            opacity: opacidad, fill: relleno || seleccionado, fillOpacity: (relleno ? 0.35 : 0.1) * opacidad };
 }
 
+// Puntos: el ícono de la unidad (simbolos.js); amarillo si su proyecto está seleccionado.
+const iconoDe = (feature, info) => iconoPunto(info.color, info.unidad.nombre,
+                                              { seleccionado: estado.seleccion.has(feature.properties.proyecto_id) });
+
+// Vuelve a aplicar color, relleno, opacidad y selección a todo el grupo (líneas y polígonos con setStyle; puntos con su ícono).
+function refrescarGrupo(info) {
+  info.grupo.setStyle((f) => estilo(f, info.opacidad));
+  info.grupo.eachLayer((capa) => {
+    if (!capa.setIcon) return;
+    capa.setIcon(iconoDe(capa.feature, info));
+    capa.setOpacity(info.opacidad);
+    capa.setZIndexOffset(estado.seleccion.has(capa.feature.properties.proyecto_id) ? 1000 : 0);
+  });
+  emitir("capas");
+}
+
 function crearGrupoProyectos(info) {
   return L.geoJSON(null, {
     pane: "proyectos",
     style: (f) => estilo(f, info.opacidad),
-    pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 7, pane: "puntos" }),
+    pointToLayer: (f, latlng) => L.marker(latlng, { pane: "puntos", icon: iconoDe(f, info), opacity: info.opacidad }),
     onEachFeature: (feature, capa) => {
       capa.bindTooltip(`${esc(feature.properties.codigo)} – ${esc(feature.properties.tipo_elemento)}`, { sticky: true });
       capa.on("click", (e) => {
@@ -74,7 +91,7 @@ function crearGrupoProyectos(info) {
 export async function recargarProyectos() {
   const mapa = getMapa();
   try {
-    const datos = await get("geometrias/", estado.filtros);
+    const datos = await get("geometrias/", parametrosMapa());
     Object.values(proyectos).forEach((info) => {
       info.grupo.clearLayers();
       info.cantidad = 0;
@@ -96,7 +113,38 @@ export async function recargarProyectos() {
 }
 
 export function actualizarEstilos() {
-  Object.values(proyectos).forEach((info) => info.grupo.setStyle((f) => estilo(f, info.opacidad)));
+  Object.values(proyectos).forEach(refrescarGrupo);
+}
+
+// Para la leyenda y la imagen exportada: cómo se ve cada capa ahora.
+export function infoCapas() {
+  return {
+    proyectos: Object.values(proyectos).map((i) => ({ id: i.unidad.id, nombre: i.unidad.nombre, color: i.color,
+                                                      relleno: i.relleno, visible: i.visible, cantidad: i.cantidad })),
+    limites: Object.values(limites).map((i) => ({ id: i.def.id, nombre: i.def.nombre, color: i.color, relleno: i.relleno,
+                                                  visible: i.visible, grosor: i.def.estilo.weight, guiones: i.def.estilo.dashArray || "",
+                                                  ocultos: [...i.ocultos] })),
+  };
+}
+
+// Extensión de lo encendido (límites y proyectos visibles), para recortar la imagen exportada. null si no hay nada.
+export function extensionCapasVisibles() {
+  const caja = L.latLngBounds([]);
+  [...Object.values(limites), ...Object.values(proyectos)].filter((i) => i.visible).forEach((i) => {
+    if (i.grupo.getLayers().length) caja.extend(i.grupo.getBounds());
+  });
+  return caja.isValid() ? caja : null;
+}
+
+// Proyectos con alguna geometría (de una capa visible) dentro de lo que se ve en pantalla.
+export function proyectosEnPantalla() {
+  const caja = getMapa().getBounds();
+  const ids = new Set();
+  Object.values(proyectos).filter((i) => i.visible).forEach((info) => info.grupo.eachLayer((capa) => {
+    const dentro = capa.getLatLng ? caja.contains(capa.getLatLng()) : caja.intersects(capa.getBounds());
+    if (dentro) ids.add(capa.feature.properties.proyecto_id);
+  }));
+  return ids;
 }
 
 // Todas las capas (geometrías) de los proyectos indicados.
@@ -308,15 +356,16 @@ export function dibujarToc() {
       alternar: (v) => {
         info.visible = v;
         v ? info.grupo.addTo(mapa) : info.grupo.remove();
+        emitir("capas");
       },
       cambiarOpacidad: (o) => {
         info.opacidad = o;
-        info.grupo.setStyle((f) => estilo(f, o));
+        refrescarGrupo(info);
         guardar();
       },
       cambiarEstilo: ({ color, relleno }) => {
         Object.assign(info, { color, relleno });
-        info.grupo.setStyle((f) => estilo(f, info.opacidad));
+        refrescarGrupo(info);
         guardar();
       },
       zoom: () => ajustarA(info.grupo.getLayers()),
@@ -349,6 +398,7 @@ export function dibujarToc() {
         } else {
           info.grupo.remove();
         }
+        emitir("capas");
       },
       cambiarOpacidad: (o) => {
         info.opacidad = o;
@@ -359,6 +409,7 @@ export function dibujarToc() {
         Object.assign(info, { color, relleno, ocultos: new Set(ocultos) });
         dibujarLimite(info);
         guardar();
+        emitir("capas");
       },
       zoom: () => info.grupo.getLayers().length && mapa.fitBounds(info.grupo.getBounds()),
     }));

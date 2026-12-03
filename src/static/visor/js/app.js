@@ -8,12 +8,16 @@ import { iniciarCinta } from "./cinta.js";
 import { irACoordenada } from "./coordenadas.js";
 import { dibujar, editar, editarGeometria, iniciarEdicion, porCoordenadas } from "./edicion.js";
 import { abrirEditor, iniciarEditorProyecto } from "./editor-proyecto.js";
+import { configurarEtiquetas, etiquetasActivas } from "./etiquetas.js";
+import { abrirExportar } from "./exportar.js";
 import { enfocarFiltros, iniciarFiltros } from "./filtros.js";
+import { abrirLogos } from "./logos.js";
 import { iniciarIdentificar, mostrarFicha } from "./identificar.js";
 import {
   agregarMarcador, ajustarA, borrarMarcador, crearMapa, getMapa, haySiguiente, hayAnterior, irAMarcador,
   irExtensionTotal, marcadores, setMapaBase, vistaAnterior, vistaSiguiente,
 } from "./mapa.js";
+import { alternarLeyenda, iniciarLeyenda, leyendaVisible } from "./leyenda.js";
 import { iniciarMedir, limpiarMediciones } from "./medir.js";
 import { iniciarSeleccion, limpiar, porRectangulo, porUbicacion, zoomSeleccion } from "./seleccion.js";
 import { estaVisible, iniciarTabla, mostrar as mostrarTabla, recargar as recargarTabla } from "./tabla.js";
@@ -53,6 +57,13 @@ function cinta() {
           accion: () => { document.getElementById("visor").classList.toggle("sin-capas"); emitir("distribucion"); } },
         { etiqueta: "Tabla de atributos", icono: "table", activo: estaVisible, accion: () => mostrarTabla() },
         { etiqueta: "Actualizar datos", icono: "arrow-clockwise", accion: () => { recargarProyectos(); recargarTabla(); } },
+      ] },
+      { titulo: "Salida", botones: [
+        { etiqueta: "Leyenda", icono: "list-columns-reverse", activo: leyendaVisible, accion: alternarLeyenda,
+          ayuda: "Mostrar u ocultar la leyenda (con el engranaje se elige qué muestra)" },
+        { etiqueta: "Etiquetas", icono: "fonts", activo: etiquetasActivas, accion: configurarEtiquetas,
+          ayuda: "Nombres de regiones, provincias y municipios: tamaño, color y moverlos" },
+        { etiqueta: "Exportar imagen", icono: "image", accion: abrirExportar, ayuda: "Descargar la vista actual del mapa con su leyenda (PNG)" },
       ] },
     ] },
     { pestana: "Selección", grupos: [
@@ -116,6 +127,10 @@ function cinta() {
     { pestana: "Reportes", grupos: [
       { titulo: "Imprimir", botones: [
         { etiqueta: "Imprimir mapa", icono: "printer", accion: () => window.print() },
+        { etiqueta: "Exportar imagen", icono: "image", accion: abrirExportar, ayuda: "Descargar la vista actual del mapa con su leyenda (PNG)" },
+        { etiqueta: "Leyenda", icono: "list-columns-reverse", activo: leyendaVisible, accion: alternarLeyenda },
+        { etiqueta: "Logotipos", icono: "images", visible: permiso("logos"), accion: () => abrirLogos(),
+          ayuda: "Logos institucionales para la imagen exportada del mapa: subir, cambiar el orden, activar y borrar" },
       ] },
       { titulo: "Reportes", botones: [
         { etiqueta: "Ficha técnica", icono: "file-earmark-text", accion: abrirFicha },
@@ -211,6 +226,7 @@ async function iniciar() {
   iniciarModos();
   iniciarFiltros();
   iniciarCapas();
+  iniciarLeyenda();
   iniciarTabla();
   iniciarSeleccion();
   iniciarIdentificar();

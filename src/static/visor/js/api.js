@@ -47,6 +47,13 @@ export async function enviar(metodo, ruta, cuerpo) {
   }));
 }
 
+// Sube archivos (multipart): el navegador pone el Content-Type con su separador.
+export async function subir(ruta, formData) {
+  return leer(await fetch(armarUrl(ruta), {
+    method: "POST", body: formData, headers: { Accept: "application/json", "X-CSRFToken": csrf() },
+  }));
+}
+
 // Convierte el detalle de validación de Django en un texto legible.
 export function textoError(error) {
   if (!error.detalle) return error.message;

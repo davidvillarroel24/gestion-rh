@@ -339,3 +339,94 @@ html, body {
 #filtros label.relleno-filtro input { width: auto; }
 #filtros label.relleno-filtro small { display: none; color: var(--tenue); }
 #filtros label.relleno-filtro.sin-efecto small { display: inline; }
+
+/* ---------------------------------------------------------------- símbolos, zoom fino, leyenda (2026-12-03) */
+
+.punto-proyecto svg { display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }
+
+.control-zoom { display: flex; flex-direction: column; align-items: center; width: 34px; background: #fff; }
+.control-zoom button { width: 32px; height: 28px; font: bold 18px/1 system-ui, sans-serif; color: var(--texto); background: #fff; border: 0; cursor: pointer; }
+.control-zoom button:hover { background: var(--verde-suave); }
+.control-zoom input[type=range] { width: 22px; height: 150px; margin: 4px 0; writing-mode: vertical-lr; direction: rtl; accent-color: var(--verde); cursor: pointer; }
+.control-zoom .zoom-nivel { width: 32px; padding: 2px 0; font-size: 11px; text-align: center; border: 0; border-top: 1px solid var(--borde); }
+.control-zoom .zoom-nivel:focus { outline: 2px solid var(--verde); }
+
+#estado-escala { white-space: nowrap; }
+#estado-escala input { width: 82px; padding: 0 4px; font: inherit; color: #fff; background: transparent; border: 1px solid #4a5b6b; border-radius: 3px; }
+#estado-escala input:focus { color: var(--texto); background: #fff; outline: none; }
+
+.leyenda-mapa { max-width: calc(var(--columnas, 1) * 290px * var(--ley-ancho, 1)); max-height: 60vh; overflow-y: auto; padding: 6px 10px 8px; font-size: var(--ley-textos, 12px); background: rgba(255, 255, 255, 0.95); border: 1px solid var(--borde); border-radius: 6px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
+.leyenda-mapa[hidden] { display: none; }
+.leyenda-mapa header { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ley-titulo, 15px); }
+.ley-grupo strong { font-size: var(--ley-capas, 13px); }
+.leyenda-mapa header .boton-icono { padding: 2px 4px; }
+.leyenda-mapa section { margin-top: 6px; }
+.ley-grupo { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.ley-grupo .tenue { flex-basis: 100%; }
+.ley-fila { display: flex; align-items: center; gap: 6px; margin: 2px 0 2px 4px; }
+.ley-dato { margin-left: 8px; color: #333; }
+.ley-nota { margin: 6px 0 0; font-size: var(--ley-notas, 11px); font-style: italic; color: var(--tenue); }
+.ley-simbolo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; }
+.ley-simbolo svg { display: block; }
+.ley-area { height: 12px; border: 2px solid; }
+.ley-linea span { display: block; width: 18px; }
+.configurar-leyenda fieldset { margin: 10px 0 0; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 4px; }
+.configurar-leyenda .sub-casillas { margin: 0 0 4px 22px; font-size: .95em; }
+.configurar-leyenda .casilla, .formulario .casilla { display: flex; gap: 6px; align-items: center; color: var(--texto); }
+.formulario .casilla input { width: auto; margin: 0; }
+
+/* Leyenda en columnas y tabla por municipio (cada fila es su propio bloque para poder pasar de columna). */
+.leyenda-mapa.con-tablas { max-width: calc(var(--columnas, 1) * 340px * var(--ley-ancho, 1)); }
+.ley-columnas { column-count: var(--columnas, 1); column-gap: 18px; }
+.ley-columnas .ley-grupo, .ley-columnas .ley-fila, .ley-columnas .ley-dato { break-inside: avoid; }
+.ley-columnas .ley-grupo { break-after: avoid; }
+.ley-tabla { margin: 4px 0 2px; font-size: var(--ley-tabla, 11px); }
+.configurar-leyenda .letra-zona { display: grid; grid-template-columns: 1fr 110px 44px; align-items: center; gap: 6px; }
+.configurar-leyenda .letra-zona span { font-size: .9em; color: var(--tenue); text-align: right; }
+.ley-tfila { display: grid; grid-template-columns: minmax(80px, 1fr) repeat(var(--medidas), minmax(52px, auto)); gap: 0 8px; padding: 1px 2px; break-inside: avoid; border-bottom: 1px solid #eef1f4; }
+.ley-tfila span + span { text-align: right; font-variant-numeric: tabular-nums; }
+.ley-tcab { font-weight: 600; color: var(--tenue); border-bottom: 1px solid var(--borde); break-after: avoid; }
+.ley-tgrupo { margin-top: 3px; font-weight: 600; background: #f0f3f6; break-after: avoid; }
+.grupo-propio { margin: 6px 0; padding: 6px; border: 1px solid var(--borde); border-radius: 4px; }
+.grupo-cabecera { display: flex; gap: 4px; align-items: center; }
+.grupo-cabecera input { flex: 1; }
+.grupo-cabecera .boton { white-space: nowrap; }
+.grupo-municipios input[type=search] { margin-top: 6px; }
+.grupo-lista { max-height: 220px; overflow-y: auto; margin-top: 4px; }
+.grupo-lista label { margin-top: 2px !important; }
+.grupo-lista small { margin-left: 4px; }
+
+@media print {
+  .control-zoom, .leyenda-mapa .boton-icono { display: none !important; }
+}
+
+/* ---------------------------------------------------------------- etiquetas de nombres */
+#filtros .fila-etiquetas { display: flex; align-items: center; justify-content: space-between; }
+#filtros .fila-etiquetas .boton-icono { padding: 2px 6px; }
+.etiqueta-nombre { pointer-events: none; }
+.etiqueta-nombre svg { display: block; overflow: visible; }
+.etiqueta-nombre.movible { pointer-events: auto; cursor: move; outline: 1px dashed rgba(0, 0, 0, 0.35); border-radius: 3px; background: rgba(255, 255, 255, 0.25); }
+.configurar-etiquetas fieldset { margin: 10px 0 0; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 4px; }
+.configurar-etiquetas legend { padding: 0 4px; }
+.configurar-etiquetas .etq-fila { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.configurar-etiquetas .etq-fila > label { flex: 1; }
+.configurar-etiquetas input[type=color] { height: 30px; padding: 2px; }
+.configurar-etiquetas input[type=number] { width: 70px; }
+.configurar-etiquetas .etq-vista { margin: 6px 0; padding: 6px; text-align: center; background: repeating-linear-gradient(45deg, #e8eef3 0 8px, #d6dee6 8px 16px); border-radius: 4px; }
+.configurar-etiquetas .etq-vista svg { display: inline-block; }
+
+/* Exportar imagen: logotipos para elegir */
+.exportar-imagen fieldset { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 4px; }
+.exportar-imagen .logo-opcion img { max-height: 28px; max-width: 110px; object-fit: contain; background: #f4f4f4; border-radius: 3px; }
+.exportar-imagen [data-alto] { color: var(--texto-tenue, #666); font-size: .9em; }
+
+/* Logotipos (panel del visor, sin entrar a la administración) */
+.logo-lista { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.logo-fila { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid #dde2e6; border-radius: 4px; background: #fff; }
+.logo-fila.inactivo { opacity: .55; }
+.logo-fila img { width: 90px; height: 48px; object-fit: contain; background: #f4f4f4; border-radius: 3px; flex: none; }
+.logo-datos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.logo-datos input[data-nombre] { width: 100%; }
+.logo-botones { display: flex; flex-direction: column; }
+.logo-botones .peligro { color: var(--peligro); }
+.exportar-imagen .enlace { padding: 0; color: var(--primario, #0b6e4f); font: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }

@@ -5,12 +5,12 @@ Los totales se calculan con subconsultas por proyecto: así un proyecto en
 varios municipios nunca multiplica su monto al filtrar o agrupar (D10).
 """
 
-from django.db.models import DecimalField, OuterRef, Q, Subquery, Sum, Value
+from django.db.models import DecimalField, Exists, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
 from core import alcance
 
-from .models import Avance, Desembolso, Financiamiento, Proyecto
+from .models import Avance, Desembolso, Financiamiento, Geometria, Medicion, Proyecto
 
 DINERO = DecimalField(max_digits=16, decimal_places=2)
 
@@ -61,3 +61,14 @@ def filtrar(qs, parametros):
     if q:
         qs = qs.filter(Q(nombre__icontains=q) | Q(codigo__icontains=q) | Q(comunidad__icontains=q) | Q(sisin__icontains=q))
     return qs.distinct()
+
+
+def completos(qs):
+    """Para el mapa y la leyenda: proyectos con ubicación dibujada **y** con datos (meta o seguimiento de algún
+    indicador). Así no hay áreas sumadas sin nada en el mapa (ej. un plan sin puntos) ni puntos que suman 0.
+    En las unidades que no cargan indicadores (ningún proyecto con datos, ej. Residuos Sólidos) basta la ubicación.
+    Los demás siguen en la tabla de atributos."""
+    con_datos = Medicion.objects.filter(desagregacion=None, momento__in=(Medicion.META, Medicion.SEGUIMIENTO))
+    unidades_con_datos = con_datos.values("proyecto__unidad")
+    return qs.filter(Exists(Geometria.objects.filter(proyecto=OuterRef("pk")))).filter(
+        Exists(con_datos.filter(proyecto=OuterRef("pk"))) | ~Q(unidad__in=unidades_con_datos))

@@ -9,6 +9,7 @@ normalizada única, así que "Cochabamba" y "COCHABAMBA " no pueden coexistir.
 
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator
 from django.db import models
 from simple_history.models import HistoricalRecords
 
@@ -205,3 +206,29 @@ class Acceso(models.Model):
 
     def __str__(self):
         return f"{self.fecha:%d/%m/%Y %H:%M} {self.get_evento_display()} {self.nombre_usuario}"
+
+
+def validar_tamano_logo(archivo):
+    if archivo.size > 2 * 1024 * 1024:
+        raise ValidationError("El logotipo no puede pasar de 2 MB.")
+
+
+class Logo(models.Model):
+    """Logotipos institucionales para las salidas (imagen exportada del mapa). Se suben desde el visor
+    (Reportes → Logotipos) o desde la administración."""
+
+    nombre = models.CharField(max_length=80)
+    imagen = models.FileField(
+        upload_to="logos/",
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg", "webp"]), validar_tamano_logo],
+        help_text="PNG (mejor con fondo transparente), JPG o WEBP, hasta 2 MB.")
+    orden = models.PositiveSmallIntegerField(default=0, help_text="De izquierda a derecha, el menor primero.")
+    activo = models.BooleanField(default=True, help_text="Solo los activos se ofrecen al exportar.")
+
+    class Meta:
+        verbose_name = "logotipo"
+        verbose_name_plural = "logotipos"
+        ordering = ["orden", "nombre"]
+
+    def __str__(self):
+        return self.nombre

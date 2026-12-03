@@ -8,9 +8,14 @@ PATCH  /visor/api/geometrias/<id>/        cambia forma, tipo o nombre
 DELETE /visor/api/geometrias/<id>/
 GET    /visor/api/proyectos/?…            filas de la tabla de atributos
 GET    /visor/api/proyectos/<id>/         ficha para "Identificar"
+GET    /visor/api/logos/                  logotipos (todos, para quien los administra)
+POST   /visor/api/logos/                  sube uno (multipart: nombre, imagen)
+PATCH  /visor/api/logos/<id>/             cambia nombre, activo u orden
+DELETE /visor/api/logos/<id>/
 """
 
 import json
+import zlib
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -21,8 +26,10 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from core import alcance
+from core.models import Logo
 from proyectos import consultas
-from proyectos.models import EstadoProyecto, Geometria, Programa, TipoElemento
+from proyectos.models import EstadoProyecto, Geometria, Programa, Proyecto, TipoElemento
+from reportes.ficha import valores_indicadores
 from territorio.models import Provincia, Region
 from territorio.servicios import departamento
 
@@ -65,6 +72,8 @@ def config(request):
         "provincias": [{"id": p.id, "nombre": p.nombre} for p in Provincia.objects.order_by("nombre")],
         "regiones": [{"id": r.id, "nombre": r.nombre} for r in Region.objects.order_by("nombre")],
         "gestiones": consultas.gestiones(u),
+        # Logotipos para la imagen exportada (se suben en Administración → Logotipos).
+        "logos": [_logo(x) for x in Logo.objects.filter(activo=True)],
         "tipos_elemento": [
             {"id": t.id, "nombre": t.nombre, "unidad": t.unidad_id, "tipo_geometria": t.tipo_geometria}
             for t in TipoElemento.objects.filter(activo=True, unidad__in=unidades)
@@ -75,10 +84,77 @@ def config(request):
             "borrar_geometria": u.has_perm("proyectos.delete_geometria"),
             "crear_proyecto": u.has_perm("proyectos.add_proyecto"),
             "administracion": alcance.es_administrador(u),
+            "logos": u.has_perm("core.change_logo"),
+            "borrar_logos": u.has_perm("core.delete_logo"),
             "licencias": alcance.ve_licencias(u),
             "administra_licencias": alcance.administra_licencias(u),
         },
     })
+
+
+def _logo(x):
+    # «v» cambia con el archivo: si se reemplaza la imagen, el navegador no usa la copia guardada.
+    url = f'{reverse("core:logo", args=[x.pk])}?v={zlib.crc32(x.imagen.name.encode()):x}'
+    return {"id": x.id, "nombre": x.nombre, "url": url, "activo": x.activo, "orden": x.orden}
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def logos(request):
+    """Logotipos para la imagen exportada: los administra quien tenga el permiso (sin entrar a la administración)."""
+    if not request.user.has_perm("core.change_logo"):
+        return _error("Su rol no permite administrar logotipos.", 403)
+    if request.method == "GET":
+        return JsonResponse([_logo(x) for x in Logo.objects.all()], safe=False)
+    if not request.user.has_perm("core.add_logo"):
+        return _error("Su rol no permite subir logotipos.", 403)
+    imagen = request.FILES.get("imagen")
+    if imagen is None:
+        return _error("Falta la imagen.")
+    nombre = (request.POST.get("nombre") or "").strip() or imagen.name.rsplit(".", 1)[0]
+    ultimo = Logo.objects.order_by("-orden").values_list("orden", flat=True).first()
+    obj = Logo(nombre=nombre[:80], imagen=imagen, orden=(ultimo or 0) + 1)
+    try:
+        obj.full_clean()
+    except ValidationError as e:
+        return _error("No se pudo subir.", 400, detalle=_errores_validacion(e))
+    obj.save()
+    return JsonResponse(_logo(obj), status=201)
+
+
+@login_required
+@require_http_methods(["PATCH", "DELETE"])
+def logo(request, pk):
+    obj = Logo.objects.filter(pk=pk).first()
+    if obj is None:
+        raise Http404
+    if request.method == "DELETE":
+        if not request.user.has_perm("core.delete_logo"):
+            return _error("Su rol no permite borrar logotipos.", 403)
+        archivo = obj.imagen
+        obj.delete()
+        archivo.delete(save=False)  # sin dejar la imagen huérfana en media/logos
+        return JsonResponse({"ok": True})
+    if not request.user.has_perm("core.change_logo"):
+        return _error("Su rol no permite cambiar logotipos.", 403)
+    datos = _cuerpo(request)
+    if datos is None:
+        return _error("JSON inválido.")
+    if "nombre" in datos:
+        obj.nombre = str(datos["nombre"]).strip()[:80]
+    if "activo" in datos:
+        obj.activo = bool(datos["activo"])
+    if "orden" in datos:
+        try:
+            obj.orden = max(0, int(datos["orden"]))
+        except (TypeError, ValueError):
+            return _error("Orden inválido.")
+    try:
+        obj.full_clean()
+    except ValidationError as e:
+        return _error("No se pudo guardar.", 400, detalle=_errores_validacion(e))
+    obj.save()
+    return JsonResponse(_logo(obj))
 
 
 def _feature(g):
@@ -109,6 +185,8 @@ def geometrias(request):
     if not request.user.has_perm("proyectos.view_geometria"):
         return _error("Sin permiso", 403)
     proyectos = consultas.filtrar(consultas.visibles(request.user), request.GET)
+    if request.GET.get("completos"):  # el mapa: solo proyectos con ubicación y datos
+        proyectos = consultas.completos(proyectos)
     qs = _geometrias_visibles(request.user).filter(proyecto__in=proyectos)
     if request.GET.get("proyecto"):
         qs = qs.filter(proyecto_id=request.GET["proyecto"])
@@ -198,6 +276,7 @@ def proyectos(request):
         return _error("Sin permiso", 403)
     qs = consultas.con_totales(consultas.filtrar(consultas.visibles(request.user), request.GET))
     qs = qs.select_related("unidad", "estado", "programa", "tipo").prefetch_related("municipios")
+    completos = set(consultas.completos(qs.model.objects.filter(pk__in=qs.values("pk"))).values_list("pk", flat=True))
     filas = []
     for p in qs.order_by("codigo"):
         costo, pagado = p.total_comprometido, p.total_desembolsado
@@ -210,8 +289,63 @@ def proyectos(request):
             "costo_total": _num(costo), "desembolsado": _num(pagado),
             "avance_financiero": round(float(pagado) * 100 / float(costo), 1) if costo else None,
             "avance_fisico": _num(p.ultimo_avance_fisico),
+            "completo": p.id in completos,  # con ubicación y datos: el que se dibuja con «solo completos»
         })
     return JsonResponse({"filas": filas})
+
+
+@login_required
+def resumen(request):
+    """Leyenda del visor: por unidad, cuántos proyectos (y cuántos sin ubicación), geometrías por forma, proyectos por
+    tipo e indicadores sumados (último seguimiento o, si no hay, la meta: lo mismo que la ficha técnica).
+    Mismos filtros que las geometrías; con ids= (lo que se ve en pantalla) cuenta solo esos proyectos.
+    Con detalle=1, además cada proyecto con sus municipios y sus valores: la leyenda arma con eso las sumas por
+    municipio y los subtotales por grupo sin contar dos veces un proyecto de varios municipios."""
+    if not request.user.has_perm("proyectos.view_proyecto"):
+        return _error("Sin permiso", 403)
+    proyectos = consultas.filtrar(consultas.visibles(request.user), request.GET)
+    filas = list(proyectos.values_list("id", "unidad_id", "tipo__nombre"))
+    unidades = {}
+
+    def de(unidad):
+        return unidades.setdefault(unidad, {"id": unidad, "proyectos": 0, "sin_ubicacion": 0, "incompletos": 0, "tipos": {},
+                                            "geometrias": {"Point": 0, "LineString": 0, "Polygon": 0}, "indicadores": {}})
+
+    if request.GET.get("completos"):  # como el mapa: los que no tienen ubicación y datos solo se cuentan aparte
+        dejar = set(consultas.completos(proyectos).values_list("pk", flat=True))
+        for pk, unidad, _ in filas:
+            de(unidad)["incompletos"] += pk not in dejar
+        filas = [f for f in filas if f[0] in dejar]
+    ids = [pk for pk, _, _ in filas]
+    unidad_de = {pk: unidad for pk, unidad, _ in filas}
+
+    con_ubicacion = set()
+    for pk, forma in Geometria.objects.filter(proyecto_id__in=ids).values_list("proyecto_id", "tipo_elemento__tipo_geometria"):
+        de(unidad_de[pk])["geometrias"][forma] = de(unidad_de[pk])["geometrias"].get(forma, 0) + 1
+        con_ubicacion.add(pk)
+    for pk, unidad, tipo in filas:
+        u = de(unidad)
+        u["proyectos"] += 1
+        u["sin_ubicacion"] += pk not in con_ubicacion
+        u["tipos"][tipo or "Sin tipo"] = u["tipos"].get(tipo or "Sin tipo", 0) + 1
+    detalle = {pk: {"id": pk, "municipios": [], "valores": {}} for pk in ids} if request.GET.get("detalle") else None
+    for (pk, nombre), (valor, unidad_medida, es_meta) in valores_indicadores(ids).items():
+        fila = de(unidad_de[pk])["indicadores"].setdefault(
+            nombre, {"nombre": nombre, "valor": 0.0, "unidad": unidad_medida, "incluye_metas": False})
+        fila["valor"] += float(valor)
+        fila["incluye_metas"] |= es_meta
+        if detalle is not None:
+            detalle[pk]["valores"][nombre] = [float(valor), es_meta]
+    if detalle is not None:
+        for pk, municipio in Proyecto.municipios.through.objects.filter(proyecto_id__in=ids).values_list(
+                "proyecto_id", "municipio_id"):
+            detalle[pk]["municipios"].append(municipio)
+        for pk, d in detalle.items():
+            de(unidad_de[pk]).setdefault("detalle", []).append(d)
+    for u in unidades.values():
+        u["tipos"] = [{"nombre": k, "cantidad": v} for k, v in sorted(u["tipos"].items(), key=lambda x: (-x[1], x[0]))]
+        u["indicadores"] = sorted(u["indicadores"].values(), key=lambda x: x["nombre"])
+    return JsonResponse({"unidades": list(unidades.values())})
 
 
 @login_required

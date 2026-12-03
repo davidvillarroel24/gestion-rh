@@ -7,8 +7,13 @@ export const estado = {
   filtros: {},         // unidad, estado, municipio, gestion, q
   filas: [],           // filas de la tabla de atributos (proyectos visibles con filtros)
   seleccion: new Set(),// ids de proyectos seleccionados
+  // Mapa y leyenda: solo proyectos con ubicación y datos (los demás quedan en la tabla). Se recuerda en el navegador.
+  soloCompletos: (() => { try { return localStorage.getItem("visor.soloCompletos") !== "0"; } catch { return true; } })(),
   modo: null,          // null | "identificar" | "medir-distancia" | "medir-area" | "seleccion-rectangulo" | "dibujar" | "editar"
 };
+
+// Parámetros para lo que se dibuja (geometrías y leyenda): los filtros y, si corresponde, «solo completos».
+export const parametrosMapa = () => (estado.soloCompletos ? { ...estado.filtros, completos: 1 } : { ...estado.filtros });
 
 // Devuelve una función que quita al oyente (para escuchar una sola vez).
 export function on(evento, fn) {

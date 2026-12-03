@@ -18,4 +18,5 @@ urlpatterns = [
     path("usuarios/accesos/cerrar/<str:clave>/", accesos.cerrar_sesion, name="cerrar_sesion"),
     path("catalogos/<slug:nombre>/", catalogos.catalogo, name="catalogo"),
     path("salud/", views.salud, name="salud"),
+    path("logos/<int:pk>/", views.logo, name="logo"),
 ]

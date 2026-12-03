@@ -111,15 +111,18 @@ export function crearEditorGeometria(capa) {
   sistema.addEventListener("change", refrescar);
 
   // ---- herramientas
+  // Los puntos del visor son marcadores con ícono: se arrastran con el arrastre propio de Leaflet.
+  const esMarcador = capa instanceof L.Marker;
   function activarHerramienta() {
     capa.pm.disable();
     capa.pm.disableLayerDrag?.();
+    if (esMarcador) capa.dragging?.disable();
     mapa.getContainer().classList.toggle("cursor-agregar", herramienta === "agregar");
     if (herramienta === "mover") capa.pm.enable({ allowSelfIntersection: false, removeLayerBelowMinVertexCount: false });
     if (herramienta === "quitar") {
       capa.pm.enable({ allowSelfIntersection: false, removeLayerBelowMinVertexCount: false, removeVertexOn: "click", draggable: false });
     }
-    if (herramienta === "todo") capa.pm.enableLayerDrag();
+    if (herramienta === "todo") esMarcador ? capa.dragging?.enable() : capa.pm.enableLayerDrag();
     panel.querySelectorAll("[data-h]").forEach((b) => b.classList.toggle("activo", b.dataset.h === herramienta));
     panel.querySelector(".ayuda-herramienta").textContent = esPunto ? "Arrastre el punto o escriba su coordenada." : AYUDA[herramienta];
     mensaje(esPunto ? "Editar punto" : `Editar: ${AYUDA[herramienta]}`);
@@ -154,7 +157,7 @@ export function crearEditorGeometria(capa) {
   quitarOyentes.push(on("clic-geometria", ({ latlng }) => agregar(latlng)));
 
   // Cambios hechos con Geoman (arrastrar, agregar por punto intermedio, quitar) y al arrastrar todo.
-  capa.on("pm:edit pm:dragend", cambio);
+  capa.on("pm:edit pm:dragend dragend", cambio);
   function cambio() {
     if (!esPunto && vertices().length < MINIMO[forma]) {
       aviso(`Un${forma === "Polygon" ? " polígono" : "a línea"} necesita al menos ${MINIMO[forma]} puntos.`, "error");
@@ -312,7 +315,8 @@ export function crearEditorGeometria(capa) {
     destruir() {
       capa.pm.disable();
       capa.pm.disableLayerDrag?.();
-      capa.off("pm:edit pm:dragend", cambio);
+      if (esMarcador) capa.dragging?.disable();
+      capa.off("pm:edit pm:dragend dragend", cambio);
       mapa.off("click", clicMapa);
       mapa.getContainer().classList.remove("cursor-agregar");
       document.removeEventListener("keydown", teclas);

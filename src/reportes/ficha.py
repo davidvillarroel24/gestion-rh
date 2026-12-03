@@ -30,7 +30,7 @@ FUENTES = {  # tipo de fuente -> cómo se nombra en la ficha (orden de aparició
 }
 
 
-def _valores_indicadores(ids):
+def valores_indicadores(ids):
     """{(proyecto, indicador): (valor, unidad, es_meta)}: último seguimiento; si no hay, la última meta. Sin desagregación."""
     ultimo = {}  # en orden de fecha: el último de cada momento pisa a los anteriores
     for m in (Medicion.objects.filter(proyecto_id__in=ids, desagregacion=None,
@@ -68,7 +68,7 @@ def _suma(destino, nombre, valor, unidad, es_meta):
 def armar(proyectos, titulo="", objetivo="", modo="conjunto"):
     """Lista de fichas. proyectos: lista ya filtrada (con municipios, programa, tipo y estado precargados)."""
     ids = [p.pk for p in proyectos]
-    indicadores = _valores_indicadores(ids)
+    indicadores = valores_indicadores(ids)
     materiales = defaultdict(list)
     for pm in ProyectoMaterial.objects.filter(proyecto_id__in=ids).select_related("material"):
         materiales[pm.proyecto_id].append(pm)
@@ -133,8 +133,13 @@ def _ficha(proyectos, titulo, objetivo, datos):
                             "porcentaje": numero(porcentaje.quantize(Decimal("0.01"))) if porcentaje is not None else "",
                             "letras": bolivianos(fila["monto"])})
 
-    rasgos = [{"type": "Feature", "properties": {}, "geometry": json.loads(g.json)}
+    rasgos = [{"type": "Feature", "properties": {"unidad": p.unidad.nombre}, "geometry": json.loads(g.json)}
               for p in proyectos for g in datos["geometrias"][p.pk]]
+    # Contorno de sus municipios: da contexto y, si el proyecto aún no tiene ubicación dibujada, es lo que se ve.
+    contornos = {m.pk: m for p in proyectos for m in p.municipios.all() if m.geom}
+    limites = [{"type": "Feature", "properties": {"nombre": m.nombre},
+                "geometry": json.loads(m.geom.simplify(0.0005, preserve_topology=True).json)}
+               for m in contornos.values()]
     unico = proyectos[0] if len(proyectos) == 1 else None
     return {
         "titulo": titulo,
@@ -151,4 +156,6 @@ def _ficha(proyectos, titulo, objetivo, datos):
         "total_texto": numero(total, 2),
         "total_letras": bolivianos(total) if total else "",
         "geojson": {"type": "FeatureCollection", "features": rasgos},
+        "limites": {"type": "FeatureCollection", "features": limites},
+        "sin_ubicacion": [p.codigo for p in proyectos if not datos["geometrias"][p.pk]],
     }

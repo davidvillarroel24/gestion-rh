@@ -130,6 +130,69 @@ class VisorApiTests(Base):
         por_municipio = self.client.get("/visor/api/proyectos/", {"municipio": self.m2.id}).json()["filas"]
         self.assertEqual([x["id"] for x in por_municipio], [self.propio.id])
 
+    def test_resumen_para_la_leyenda(self):
+        from proyectos.models import Indicador, Medicion, TipoProyecto
+        tanques = TipoProyecto.objects.create(nombre="Tanques", unidad=self.riego)
+        self.propio.tipo = tanques
+        self.propio.save()
+        sin_ubicacion = self.proyecto(nombre="Sin dibujo", municipios=[self.m1], gestion=2026)
+        Geometria.objects.create(proyecto=self.propio, tipo_elemento=self.area,
+                                 geom=Point(0.5, 0.5, srid=4326).buffer(0.1))
+        plantines = Indicador.objects.create(nombre="Plantines", unidad_medida="plantines")
+        Medicion.objects.create(proyecto=self.propio, indicador=plantines, momento=Medicion.META, fecha=date(2026, 1, 1), valor=100)
+        Medicion.objects.create(proyecto=self.propio, indicador=plantines, momento=Medicion.SEGUIMIENTO, fecha=date(2026, 6, 1), valor=80)
+        Medicion.objects.create(proyecto=sin_ubicacion, indicador=plantines, momento=Medicion.META, fecha=date(2026, 1, 1), valor=50)
+        self.client.force_login(self.tec)
+        u, = self.client.get("/visor/api/resumen/").json()["unidades"]
+        self.assertEqual((u["id"], u["proyectos"], u["sin_ubicacion"]), (self.riego.id, 3, 1))
+        self.assertEqual(u["geometrias"], {"Point": 2, "LineString": 0, "Polygon": 1})
+        self.assertEqual(u["tipos"], [{"nombre": "Sin tipo", "cantidad": 2}, {"nombre": "Tanques", "cantidad": 1}])
+        self.assertEqual(u["indicadores"], [{"nombre": "Plantines", "valor": 130.0, "unidad": "plantines", "incluye_metas": True}],
+                         "seguimiento (80) + meta del que no tiene seguimiento (50), como la ficha técnica")
+        u, = self.client.get("/visor/api/resumen/", {"ids": self.propio.id}).json()["unidades"]
+        self.assertEqual((u["proyectos"], u["indicadores"][0]["valor"], u["indicadores"][0]["incluye_metas"]), (1, 80.0, False),
+                         "solo lo que se ve en pantalla")
+        self.assertEqual(self.client.get("/visor/api/resumen/", {"ids": "0"}).json()["unidades"], [])
+        self.assertNotIn("detalle", u, "el detalle por proyecto solo se pide para las sumas por municipio")
+        u, = self.client.get("/visor/api/resumen/", {"detalle": 1}).json()["unidades"]
+        detalle = {d["id"]: d for d in u["detalle"]}
+        self.assertEqual(sorted(detalle[self.propio.id]["municipios"]), sorted([self.m1.id, self.m2.id]))
+        self.assertEqual(detalle[self.propio.id]["valores"], {"Plantines": [80.0, False]})
+        self.assertEqual(detalle[sin_ubicacion.id]["valores"], {"Plantines": [50.0, True]})
+        self.client.force_login(self.enc)
+        u, = self.client.get("/visor/api/resumen/").json()["unidades"]
+        self.assertEqual(u["proyectos"], 2, "respeta el alcance (el encargado no ve el proyecto lejano)")
+
+    def test_solo_completos_en_el_mapa_y_la_leyenda(self):
+        """Con completos=1 se dibujan y se suman solo los proyectos con ubicación y datos; la tabla los tiene todos.
+        Una unidad sin indicadores (Residuos) no se vacía: le basta la ubicación."""
+        from proyectos.models import Indicador, Medicion, TipoElemento
+        area = Indicador.objects.create(nombre="Área plantada", unidad_medida="ha")
+        Medicion.objects.create(proyecto=self.propio, indicador=area, momento=Medicion.META, fecha=date(2026, 1, 1), valor=10)
+        sin_dibujo = self.proyecto(nombre="Plan sin puntos", municipios=[self.m1], gestion=2026)
+        Medicion.objects.create(proyecto=sin_dibujo, indicador=area, momento=Medicion.META, fecha=date(2026, 1, 1), valor=1000)
+        # self.ajeno: tiene un punto pero ningún dato
+        botadero = self.proyecto(unidad=self.residuos, nombre="Botadero", municipios=[self.m1])
+        tipo = TipoElemento.objects.create(nombre="Botadero", unidad=self.residuos, tipo_geometria=TipoElemento.PUNTO)
+        Geometria.objects.create(proyecto=botadero, tipo_elemento=tipo, geom=Point(0.6, 0.6, srid=4326))
+        self.client.force_login(self.usuario("jefa", roles.ADMINISTRADOR))
+
+        dibujados = lambda **p: sorted(f["properties"]["proyecto_id"] for f in self.client.get("/visor/api/geometrias/", p).json()["features"])
+        self.assertEqual(dibujados(), sorted([self.propio.id, self.ajeno.id, botadero.id]))
+        self.assertEqual(dibujados(completos=1), sorted([self.propio.id, botadero.id]), "sin el punto que no suma nada")
+
+        unidades = {u["id"]: u for u in self.client.get("/visor/api/resumen/", {"completos": 1}).json()["unidades"]}
+        riego = unidades[self.riego.id]
+        self.assertEqual((riego["proyectos"], riego["incompletos"], riego["indicadores"][0]["valor"]), (1, 2, 10.0),
+                         "no suma las 1000 ha del plan sin puntos ni cuenta el punto sin datos")
+        self.assertEqual((unidades[self.residuos.id]["proyectos"], unidades[self.residuos.id]["incompletos"]), (1, 0))
+        riego = {u["id"]: u for u in self.client.get("/visor/api/resumen/").json()["unidades"]}[self.riego.id]
+        self.assertEqual((riego["proyectos"], riego["indicadores"][0]["valor"]), (3, 1010.0), "sin la opción, como antes")
+
+        filas = {f["id"]: f["completo"] for f in self.client.get("/visor/api/proyectos/").json()["filas"]}
+        self.assertEqual(len(filas), 4, "la tabla de atributos los tiene todos")
+        self.assertEqual(filas, {self.propio.id: True, self.ajeno.id: False, sin_dibujo.id: False, botadero.id: True})
+
     def test_ficha_del_proyecto(self):
         self.client.force_login(self.enc)
         ficha = self.client.get(f"/visor/api/proyectos/{self.propio.id}/").json()

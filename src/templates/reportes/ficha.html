@@ -46,7 +46,8 @@
     {% endif %}
     <tr><th colspan="2">UBICACIÓN POLÍTICA</th>
       <td colspan="4" class="normal izquierda">
-        {% if con_mapa %}<div class="mapa-ficha" data-indice="{{ forloop.counter0 }}"></div>{% endif %}
+        {% if con_mapa %}<div class="mapa-ficha" data-indice="{{ forloop.counter0 }}"></div>
+        {% if f.sin_ubicacion %}<p class="nota no-imprimir">{% if f.cantidad_proyectos == 1 %}Este proyecto aún no tiene ubicación dibujada en el visor: el mapa muestra su municipio.{% else %}Sin ubicación dibujada ({{ f.sin_ubicacion|length }}): {{ f.sin_ubicacion|join:", " }}.{% endif %}</p>{% endif %}{% endif %}
         <p><strong>Departamento de Cochabamba</strong> · Provincias: {{ f.provincias|join:", " }}</p>
         <p>Municipios ({{ f.municipios|length }}): {{ f.municipios|join:", " }}</p>
       </td></tr>
@@ -83,5 +84,5 @@
 
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{% static 'reportes/ficha.js' %}"></script>
+<script type="module" src="{% static 'reportes/ficha.js' %}"></script>
 {% endblock %}
