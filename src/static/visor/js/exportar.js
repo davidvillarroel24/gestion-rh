@@ -344,7 +344,8 @@ function repartir(lista, n) {
   return columnas.filter((c) => c.length);
 }
 
-// Mide (y, si se pasa x/y, dibuja) la leyenda completa: título, columnas y nota.
+// Mide (y, si se pasa x/y, dibuja) la leyenda: título y columnas. La nota de la leyenda en pantalla
+// («* Incluye metas…») no va en la imagen.
 function leyenda(ctx, modelo, imagenes, { columnas, anchoColumna, x = 0, y = 0, dibujarla = false }) {
   const separacion = 18;
   const anchoTotal = columnas * anchoColumna + (columnas - 1) * separacion;
@@ -366,14 +367,6 @@ function leyenda(ctx, modelo, imagenes, { columnas, anchoColumna, x = 0, y = 0, 
     });
   }
   cy += altoColumnas;
-  if (modelo.nota) {
-    cy += 6;
-    ctx.font = `italic ${L.notas}px ${FUENTE}`;
-    partirTexto(ctx, modelo.nota, anchoTotal).forEach((l) => {
-      if (dibujarla) { ctx.fillStyle = "#555"; ctx.fillText(l, x, cy + L.notas); }
-      cy += Math.round(L.notas * 1.27);
-    });
-  }
   return { alto: cy - y, ancho: anchoTotal };
 }
 
@@ -479,9 +472,7 @@ export async function exportarImagen({ titulo = "", subtitulo = "", conLeyenda =
   ctx.font = `10px ${FUENTE}`;
   ctx.fillStyle = "#555";
   const atribucion = mapa.getContainer().querySelector(".leaflet-control-attribution")?.textContent.replace(/\s+/g, " ").replace(/^.*Leaflet\s*\|\s*/, "").trim() || "";
-  ctx.fillText(`Mapa base: ${atribucion}`, M, pie);
-  ctx.textAlign = "right";
-  ctx.fillText(`SDMAyRH — ${new Date().toLocaleString("es-BO")}`, ancho - M, pie);
+  ctx.fillText(`Mapa base: ${atribucion}`, M, pie); // la licencia de los mapas base pide citarlos
 
   try {
     const blob = await new Promise((ok) => lienzo.toBlob(ok, "image/png"));
