@@ -72,6 +72,9 @@ function municipiosDe(id) {
   return new Set(filas.filter((f) => visibles.has(f.unidad_id)).flatMap((f) => f.municipio_ids || []));
 }
 
+// Para los mapas de ubicación de la imagen exportada: municipios con proyectos de las capas visibles (en lo filtrado).
+export const municipiosConProyectos = () => municipiosDe("proyectos");
+
 // De municipios a la división (su provincia o su región).
 function idsEn(division, municipios) {
   if (division.id === "municipios") return municipios;

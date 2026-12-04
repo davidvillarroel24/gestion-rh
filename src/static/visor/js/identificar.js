@@ -4,7 +4,9 @@ import { estado, on, seleccionar } from "./estado.js";
 import { get } from "./api.js";
 import { aUtm } from "./coordenadas.js";
 import { abrirEditor } from "./editor-proyecto.js";
+import { capasDeProyectos } from "./capas.js";
 import { editarGeometria } from "./edicion.js";
+import { exportarElemento } from "./exportar.js";
 import { getMapa } from "./mapa.js";
 import { aviso, bs, esc, mensaje, panel, pct } from "./ui.js";
 
@@ -70,10 +72,16 @@ export async function mostrarFicha(id) {
       <p style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">
         <a class="boton" href="${esc(window.VISOR.reportes)}ficha/?ids=${p.id}" target="_blank" rel="noopener">Ficha técnica</a>
         ${p.puede_editar ? '<button type="button" class="boton" data-editar-proyecto>Editar proyecto</button>' : ""}
+        ${capasDeProyectos(new Set([p.id])).length ? '<button type="button" class="boton secundario" data-exportar><i class="bi bi-image"></i> Exportar imagen</button>' : ""}
       </p>
     </div>`;
-  panel.abrir("Proyecto", html).querySelector("[data-editar-proyecto]")
+  const contenido = panel.abrir("Proyecto", html);
+  contenido.querySelector("[data-editar-proyecto]")
     ?.addEventListener("click", () => abrirEditor({ proyectoId: p.id, titulo: `${p.codigo} – ${p.nombre}` }));
+  contenido.querySelector("[data-exportar]")?.addEventListener("click", () => exportarElemento({
+    capas: capasDeProyectos(new Set([p.id])), municipioIds: p.municipio_ids,
+    titulo: p.nombre, subtitulo: `${p.codigo} · ${p.municipios.join(", ")}`, etiqueta: `el proyecto ${p.codigo}`,
+  }));
 }
 
 const FORMAS = { Point: "Punto", MultiPoint: "Puntos", LineString: "Línea", MultiLineString: "Líneas",
@@ -124,9 +132,23 @@ export function mostrarElemento(feature, capa) {
         <button type="button" class="boton" data-ficha>Ficha del proyecto</button>
         ${puedeEditar ? '<button type="button" class="boton secundario" data-editar-geometria>Editar geometría</button>' : ""}
         <button type="button" class="boton secundario" data-zoom>Zoom</button>
+        <button type="button" class="boton secundario" data-exportar><i class="bi bi-image"></i> Exportar imagen</button>
       </p>
     </div>`;
   const contenido = panel.abrir("Elemento", html);
+  contenido.querySelector("[data-exportar]").addEventListener("click", async () => {
+    let proyecto;
+    try {
+      proyecto = await get(`proyectos/${p.proyecto_id}/`);
+    } catch (error) {
+      return aviso(error.message, "error");
+    }
+    const sitio = p.nombre || p.tipo_elemento;
+    exportarElemento({
+      capas: [capa], municipioIds: proyecto.municipio_ids, titulo: `${sitio} — ${p.proyecto}`,
+      subtitulo: `${p.codigo} · ${proyecto.municipios.join(", ")} · ${p.tipo_elemento}`, etiqueta: `«${sitio}»`,
+    });
+  });
   contenido.querySelector("[data-ficha]").addEventListener("click", () => mostrarFicha(p.proyecto_id));
   contenido.querySelector("[data-editar-geometria]")?.addEventListener("click", () => editarGeometria(p.id));
   contenido.querySelector("[data-zoom]").addEventListener("click", () => {

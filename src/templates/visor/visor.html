@@ -73,6 +73,7 @@
     window.VISOR = {
       api: "{% url 'visor:api_config' %}".replace("config/", ""),
       territorio: "{% url 'territorio:capa_geojson' 'CAPA' %}",
+      bolivia: "{% static 'visor/datos/bolivia.geojson' %}",
       admin: "{% url 'admin:index' %}",
       importar: "{% url 'importador:inicio' %}",
       reportes: "{% url 'reportes:pagina' %}",

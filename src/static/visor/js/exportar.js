@@ -7,7 +7,9 @@ import { estado } from "./estado.js";
 import { getMapa, escalaActual } from "./mapa.js";
 import { describirFiltros, modeloLeyenda, num } from "./leyenda.js";
 import { abrirLogos } from "./logos.js";
+import { limpiar as limpiarSeleccion } from "./seleccion.js";
 import { svgPunto } from "./simbolos.js";
+import { armarRecuadros, DIVISIONES, dibujarRecuadro, proporcion, temaAutomatico } from "./ubicacion.js";
 import { aviso, esc, nodo, panel } from "./ui.js";
 
 const FUENTE = '"Segoe UI", Roboto, Arial, sans-serif';
@@ -66,8 +68,14 @@ async function dibujarMapa(ctx, mapa, x0, y0, rec) {
   const contenedor = mapa.getContainer();
   const base = contenedor.getBoundingClientRect();
   const elementos = [];
-  contenedor.querySelectorAll(".leaflet-tile-pane img.leaflet-tile").forEach((img) => {
-    if (img.complete && img.naturalWidth) elementos.push({ tipo: "img", el: img, z: 200 });
+  // Solo las teselas del zoom actual: al cambiar de zoom Leaflet conserva un rato las del anterior, agrandadas
+  // (salían como una tesela gigante y borrosa). El nivel actual es el contenedor de mayor z-index de cada capa.
+  contenedor.querySelectorAll(".leaflet-tile-pane .leaflet-layer").forEach((capa) => {
+    const niveles = [...capa.querySelectorAll(":scope > .leaflet-tile-container")];
+    const actual = niveles.reduce((a, b) => ((parseInt(b.style.zIndex, 10) || 0) > (parseInt(a?.style.zIndex, 10) || 0) ? b : a), null);
+    actual?.querySelectorAll("img.leaflet-tile").forEach((img) => {
+      if (img.complete && img.naturalWidth) elementos.push({ tipo: "img", el: img, z: 200 });
+    });
   });
   contenedor.querySelectorAll(".leaflet-pane > svg, .leaflet-pane > canvas").forEach((el) => {
     if (!el.closest(".leaflet-tooltip-pane, .leaflet-popup-pane")) elementos.push({ tipo: el.tagName.toLowerCase(), el, z: zDe(el) });
@@ -387,8 +395,25 @@ function filaLogos(imagenes, alto, anchoMaximo) {
            } };
 }
 
+// Mapas de ubicación: cajas de ancho `w` (dos lado a lado o una sobre otra), con el alto según la forma de cada
+// una (entre 0,6 y 1,3 veces el ancho). Devuelve su medida y cómo dibujarlas.
+function bloqueUbicacion(recuadros, ancho, apilados) {
+  const separacion = 12;
+  const altoDe = (r, w) => Math.round(w * Math.min(1.3, Math.max(0.6, proporcion(r))) + 22);
+  if (apilados) {
+    const altos = recuadros.map((r) => altoDe(r, ancho));
+    return { ancho, alto: altos.reduce((a, b) => a + b, 0) + separacion * (recuadros.length - 1),
+             dibujar(ctx, x, y) { recuadros.forEach((r, i) => { dibujarRecuadro(ctx, r, x, y, ancho, altos[i], { fuente: FUENTE }); y += altos[i] + separacion; }); } };
+  }
+  const w = (ancho - separacion * (recuadros.length - 1)) / recuadros.length;
+  const h = Math.max(...recuadros.map((r) => altoDe(r, w)));
+  return { ancho, alto: h,
+           dibujar(ctx, x, y) { recuadros.forEach((r, i) => dibujarRecuadro(ctx, r, x + i * (w + separacion), y, w, h, { fuente: FUENTE })); } };
+}
+
 export async function exportarImagen({ titulo = "", subtitulo = "", conLeyenda = true, conNorte = true, resolucion = 2,
-                                       posicion = "derecha", encuadre = "departamento", logos = [], altoLogos = 70 } = {}) {
+                                       posicion = "derecha", encuadre = "departamento", logos = [], altoLogos = 70,
+                                       ubicacion = "auto", division = "regiones", apilados = false, tema = null } = {}) {
   const mapa = getMapa();
   aviso("Preparando la imagen…");
   await esperarTeselas(mapa);
@@ -397,31 +422,56 @@ export async function exportarImagen({ titulo = "", subtitulo = "", conLeyenda =
   const modelo = modeloLeyenda();
   const imagenes = conLeyenda ? await imagenesDeSimbolos(modelo) : new Map();
   const imagenesLogos = (await Promise.all(logos.map((url) => cargarImagen(url).catch(() => null)))).filter(Boolean);
+  // Lo que abarca el mapa grande, para marcarlo en el recuadro de detalle.
+  const so = mapa.containerPointToLatLng([rec.x, rec.y + rec.h]);
+  const ne = mapa.containerPointToLatLng([rec.x + rec.w, rec.y]);
+  let recuadros = null;
+  if (ubicacion !== "ninguno") {
+    try {
+      recuadros = await armarRecuadros({ ...(tema ? { tema, punto: tema.punto } : {}), division,
+                                         vista: [[so.lat, so.lng], [ne.lat, ne.lng]] });
+    } catch {
+      aviso("No se pudieron armar los mapas de ubicación; la imagen sale sin ellos.", "error");
+    }
+  }
+
+  const derecha = conLeyenda && posicion !== "debajo";
+  const debajo = conLeyenda && posicion === "debajo";
+  // Sin leyenda, los mapas de ubicación van solos en una columna a la derecha.
+  const columnaDerecha = derecha || (!conLeyenda && recuadros);
+  // Con la leyenda debajo, los mapas de ubicación van a su derecha y le quitan ese ancho.
+  const anchoUbicDebajo = debajo && recuadros ? (apilados ? 260 : 412) : 0;
 
   // Leyenda: a la derecha, columnas de ancho fijo; debajo, las columnas ocupan el ancho del mapa.
   const medidor = document.createElement("canvas").getContext("2d");
   const columnas = modelo.columnas;
   const conTablas = modelo.grupos.some((g) => g.tabla);
   const anchoColumna = posicion === "debajo"
-    ? Math.max(200, (t.x - 24 - (columnas - 1) * 18) / columnas)
+    ? Math.max(200, (t.x - 24 - (columnas - 1) * 18 - (anchoUbicDebajo ? anchoUbicDebajo + M : 0)) / columnas)
     : (conTablas ? 320 : ANCHO_LEYENDA - 24) * Math.max(1, modelo.letras.textos / 12, conTablas ? modelo.letras.tabla / 11 : 0);
   const medida = conLeyenda ? leyenda(medidor, modelo, imagenes, { columnas, anchoColumna }) : { alto: 0, ancho: 0 };
   const cajaLeyenda = { ancho: medida.ancho + 24, alto: medida.alto + 24 };
-
-  const derecha = conLeyenda && posicion !== "debajo";
-  const debajo = conLeyenda && posicion === "debajo";
-  // Logos: con la leyenda a la derecha, sobre ella (del ancho de la leyenda); si no, a la derecha del título.
-  const logosArriba = imagenesLogos.length && derecha
-    ? filaLogos(imagenesLogos, altoLogos, cajaLeyenda.ancho)
+  const anchoDerecha = derecha ? cajaLeyenda.ancho : columnaDerecha ? 380 : 0;
+  const ubic = recuadros
+    ? bloqueUbicacion(recuadros, debajo ? anchoUbicDebajo : anchoDerecha, apilados)
     : null;
-  const logosCabecera = imagenesLogos.length && !derecha
+
+  // Logos: con la columna derecha, arriba de ella (de su ancho); si no, a la derecha del título.
+  const logosArriba = imagenesLogos.length && columnaDerecha
+    ? filaLogos(imagenesLogos, altoLogos, anchoDerecha)
+    : null;
+  const logosCabecera = imagenesLogos.length && !columnaDerecha
     ? filaLogos(imagenesLogos, altoLogos, Math.max(240, t.x * 0.5))
     : null;
   const altoTitulos = (titulo ? 30 : 0) + (subtitulo ? 20 : 0) + (titulo || subtitulo ? 8 : 0);
   const altoCabecera = Math.max(altoTitulos, logosCabecera ? logosCabecera.alto + 10 : 0);
-  const altoDerecha = derecha ? (logosArriba ? logosArriba.alto + 12 : 0) + cajaLeyenda.alto : 0;
-  const ancho = M + Math.max(t.x, debajo ? cajaLeyenda.ancho : 0) + (derecha ? M + cajaLeyenda.ancho : 0) + M;
-  const altoCuerpo = derecha ? Math.max(t.y, altoDerecha) : t.y + (debajo ? M + cajaLeyenda.alto : 0);
+  const altoDerecha = columnaDerecha
+    ? (logosArriba ? logosArriba.alto + 12 : 0) + (derecha ? cajaLeyenda.alto : 0) + (ubic ? (derecha ? 14 : 0) + ubic.alto : 0)
+    : 0;
+  const anchoAbajo = debajo ? cajaLeyenda.ancho + (ubic ? M + ubic.ancho : 0) : 0;
+  const altoAbajo = debajo ? Math.max(cajaLeyenda.alto, ubic ? ubic.alto : 0) : 0;
+  const ancho = M + Math.max(t.x, anchoAbajo) + (columnaDerecha ? M + anchoDerecha : 0) + M;
+  const altoCuerpo = columnaDerecha ? Math.max(t.y, altoDerecha) : t.y + (debajo ? M + altoAbajo : 0);
   const alto = M + altoCabecera + altoCuerpo + 22 + M;
 
   const lienzo = document.createElement("canvas");
@@ -456,17 +506,29 @@ export async function exportarImagen({ titulo = "", subtitulo = "", conLeyenda =
     norte(ctx, M + t.x - 32, y + 32);
     barraEscala(ctx, mapa, M + 8, y + t.y - 8);
   }
-  if (conLeyenda) {
-    const lx = derecha ? M + t.x + M : M;
-    let ly = derecha ? y : y + t.y + M;
+  if (columnaDerecha) {
+    const lx = M + t.x + M;
+    let ly = y;
     if (logosArriba) {
-      logosArriba.dibujar(ctx, lx + (cajaLeyenda.ancho - logosArriba.ancho) / 2, ly);
+      logosArriba.dibujar(ctx, lx + (anchoDerecha - logosArriba.ancho) / 2, ly);
       ly += logosArriba.alto + 12;
     }
+    if (derecha) {
+      ctx.strokeStyle = "#999";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lx - 0.5, ly - 0.5, cajaLeyenda.ancho + 1, cajaLeyenda.alto + 1);
+      leyenda(ctx, modelo, imagenes, { columnas, anchoColumna, x: lx + 12, y: ly + 12, dibujarla: true });
+      ly += cajaLeyenda.alto + 14;
+    }
+    if (ubic) ubic.dibujar(ctx, lx, ly);
+  }
+  if (debajo) {
+    const ly = y + t.y + M;
     ctx.strokeStyle = "#999";
     ctx.lineWidth = 1;
-    ctx.strokeRect(lx - 0.5, ly - 0.5, cajaLeyenda.ancho + 1, cajaLeyenda.alto + 1);
-    leyenda(ctx, modelo, imagenes, { columnas, anchoColumna, x: lx + 12, y: ly + 12, dibujarla: true });
+    ctx.strokeRect(M - 0.5, ly - 0.5, cajaLeyenda.ancho + 1, cajaLeyenda.alto + 1);
+    leyenda(ctx, modelo, imagenes, { columnas, anchoColumna, x: M + 12, y: ly + 12, dibujarla: true });
+    if (ubic) ubic.dibujar(ctx, M + cajaLeyenda.ancho + M, ly);
   }
   const pie = y + altoCuerpo + 16;
   ctx.font = `10px ${FUENTE}`;
@@ -491,7 +553,8 @@ export async function exportarImagen({ titulo = "", subtitulo = "", conLeyenda =
 // Lo elegido en la ventana se recuerda en este navegador (el subtítulo no: por defecto son los filtros).
 const CLAVE = "visor.exportar";
 const FABRICA = { titulo: "Proyectos de la SDMAyRH", leyenda: true, posicion: "derecha", norte: true, resolucion: 2,
-                  encuadre: "departamento", sinLogos: [], altoLogos: 70 };
+                  encuadre: "departamento", sinLogos: [], altoLogos: 70,
+                  ubicacion: "auto", division: "regiones", apilados: false };
 function leerOpciones() {
   try {
     return { ...FABRICA, ...(JSON.parse(localStorage.getItem(CLAVE)) || {}) };
@@ -507,10 +570,47 @@ function guardarOpciones(o) {
   }
 }
 
-// Ventana para elegir título y qué lleva la imagen.
+// Qué ubican los mapas de ubicación con los filtros actuales.
+function describirTema() {
+  if (temaFijo) return `Ahora: ${temaFijo.etiqueta}, ubicado en su municipio (marcado con un punto rojo).`;
+  const { nivel, ids } = temaAutomatico();
+  if (nivel === "departamento") return "Ahora: todo el departamento (filtre una región, provincia o municipio para ubicarlo).";
+  const lista = { regiones: estado.config.regiones, provincias: estado.config.provincias, municipios: estado.config.municipios }[nivel];
+  const nombres = lista.filter((x) => ids.has(x.id)).map((x) => x.nombre);
+  return `Ahora: ${nombres.join(", ")} (según el filtro de ${{ regiones: "Región", provincias: "Provincia", municipios: "Municipio" }[nivel]}).`;
+}
+
+// Imagen de un proyecto, un área o un punto: encuadra el mapa en él y abre la ventana con su título; los mapas de
+// ubicación lo ubican en su municipio. Lo que se elija de título y encuadre no se recuerda (es de esta imagen).
+let temaFijo = null;
+
+export async function exportarElemento({ capas, municipioIds = [], titulo, subtitulo = "", etiqueta }) {
+  const mapa = getMapa();
+  const grupo = L.featureGroup(capas);
+  const limites = grupo.getBounds();
+  if (!limites.isValid()) return aviso("No tiene ubicación en el mapa.", "error");
+  limpiarSeleccion(); // si no, sale en el amarillo de «seleccionado», que no es el de la leyenda
+  const movido = new Promise((ok) => { mapa.once("moveend", ok); setTimeout(ok, 1500); });
+  const solo = capas.length === 1 && capas[0].getLatLng;
+  if (solo || mapa.getBoundsZoom(limites) > 16) mapa.setView(limites.getCenter(), solo ? 15 : 16);
+  else mapa.fitBounds(limites, { padding: [60, 60] });
+  await movido;
+  const centro = limites.getCenter();
+  temaFijo = { nivel: municipioIds.length ? "municipios" : "departamento", ids: new Set(municipioIds),
+               punto: [centro.lat, centro.lng], titulo, subtitulo, etiqueta };
+  abrirVentana();
+}
+
+// Ventana para elegir título y qué lleva la imagen (de lo que se ve, con los filtros).
 export function abrirExportar() {
+  temaFijo = null;
+  abrirVentana();
+}
+
+function abrirVentana() {
   const o = leerOpciones();
-  const filtros = describirFiltros();
+  if (temaFijo) Object.assign(o, { titulo: temaFijo.titulo, encuadre: "vista" });
+  const filtros = temaFijo ? temaFijo.subtitulo : describirFiltros();
   const logos = estado.config.logos || [];
   const sinLogos = new Set(o.sinLogos);
   const elegir = (nombre, lista) => `<select name="${nombre}">${lista.map(([v, texto]) =>
@@ -532,6 +632,13 @@ export function abrirExportar() {
       ${logos.length ? `<label>Alto de los logos <input type="range" name="altoLogos" min="40" max="140" step="5" value="${o.altoLogos}"> <span data-alto>${o.altoLogos} px</span></label>` : ""}
       <p class="tenue">Sobre la leyenda si va a la derecha; si no, junto al título. ${administrar}</p>
     </fieldset>
+    <fieldset><legend>Mapas de ubicación</legend>
+      <label>Mostrar ${elegir("ubicacion", [["auto", "Sí, según los filtros de territorio"], ["ninguno", "No"]])}</label>
+      <p class="tenue">${describirTema()}</p>
+      <label>División del departamento ${elegir("division", DIVISIONES)}</label>
+      <label>Disposición ${elegir("apilados", [["false", "Lado a lado"], ["true", "Uno sobre otro (más grandes)"]])}</label>
+      <p class="tenue">Silueta de Bolivia, el departamento y la unidad elegida; rellenas en naranja las que tienen proyectos y en rojo lo que muestra el mapa.</p>
+    </fieldset>
     ${casilla("norte", "Norte y barra de escala")}
     <label>Resolución ${elegir("resolucion", [[1, "Normal (como la pantalla)"], [2, "Alta (×2, para informes)"], [3, "Muy alta (×3, para imprimir grande)"]])}</label>
     <div class="acciones"><button class="boton"><i class="bi bi-download"></i> Descargar PNG</button></div>
@@ -541,26 +648,32 @@ export function abrirExportar() {
     norte: formulario.norte.checked, resolucion: Number(formulario.resolucion.value), encuadre: formulario.encuadre.value,
     sinLogos: [...formulario.querySelectorAll("[data-logo]")].filter((c) => !c.checked).map((c) => Number(c.dataset.logo)),
     altoLogos: Number(formulario.altoLogos?.value || o.altoLogos),
+    ubicacion: formulario.ubicacion.value, division: formulario.division.value, apilados: formulario.apilados.value === "true",
   });
+  // Con un elemento, su título y encuadre no pisan los de las imágenes generales.
+  const guardado = leerOpciones();
+  const recordar = () => (temaFijo ? { ...leerFormulario(), titulo: guardado.titulo, encuadre: guardado.encuadre } : leerFormulario());
   formulario.addEventListener("input", () => {
     const span = formulario.querySelector("[data-alto]");
     if (span) span.textContent = `${formulario.altoLogos.value} px`;
-    guardarOpciones(leerFormulario());
+    guardarOpciones(recordar());
   });
   formulario.querySelector("[data-administrar-logos]")?.addEventListener("click", () => {
-    guardarOpciones(leerFormulario());
-    abrirLogos({ volver: abrirExportar });
+    guardarOpciones(recordar());
+    abrirLogos({ volver: abrirVentana });
   });
   formulario.addEventListener("submit", async (e) => {
     e.preventDefault();
     const elegido = leerFormulario();
-    guardarOpciones(elegido);
+    guardarOpciones(recordar());
     const boton = formulario.querySelector("button");
     boton.disabled = true;
     try {
       await exportarImagen({ titulo: elegido.titulo, subtitulo: formulario.subtitulo.value.trim(),
                              conLeyenda: elegido.leyenda, conNorte: elegido.norte, resolucion: elegido.resolucion,
                              posicion: elegido.posicion, encuadre: elegido.encuadre, altoLogos: elegido.altoLogos,
+                             ubicacion: elegido.ubicacion, division: elegido.division, apilados: elegido.apilados,
+                             tema: temaFijo,
                              logos: logos.filter((l) => !elegido.sinLogos.includes(l.id)).map((l) => l.url) });
     } finally {
       boton.disabled = false;

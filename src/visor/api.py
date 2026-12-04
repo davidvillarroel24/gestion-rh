@@ -361,6 +361,7 @@ def proyecto(request, pk):
         "programa": str(p.programa or ""), "tipo": str(p.tipo or ""), "estado": str(p.estado or ""),
         "gestion": p.gestion, "sisin": p.sisin, "comunidad": p.comunidad,
         "municipios": [m.nombre for m in p.municipios.all()],
+        "municipio_ids": [m.id for m in p.municipios.all()],
         "fecha_orden_proceder": p.fecha_orden_proceder, "fecha_conclusion": p.fecha_conclusion, "plazo_dias": p.plazo_dias,
         "costo_total": _num(p.total_comprometido), "desembolsado": _num(p.total_desembolsado),
         "avance_fisico": _num(p.ultimo_avance_fisico),
