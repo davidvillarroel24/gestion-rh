@@ -220,7 +220,7 @@ LOGIN_VENTANA_MINUTOS = 15
 LOGIN_MAX_INTENTOS_USUARIO = 5
 LOGIN_MAX_INTENTOS_IP = 20
 
-# Verificación en dos pasos obligatoria para quienes administran (poner DJANGO_EXIGIR_2FA=1 en producción).
+# Verificación en dos pasos: opcional (cada usuario la activa en Mi cuenta). Con DJANGO_EXIGIR_2FA=1 es obligatoria para quienes administran.
 EXIGIR_2FA = os.environ.get("DJANGO_EXIGIR_2FA", "0") == "1"
 
 # La política de contenido (CSP) empieza en modo informe; pasar a 0 cuando la consola del navegador salga limpia.

@@ -95,7 +95,7 @@ DJANGO_CSRF_TRUSTED_ORIGINS=$origins
 # HSTS en 0 mientras los navegadores no confíen en el certificado (con HSTS no dejarían
 # «continuar» ante el aviso). Subir a 31536000 cuando el certificado sea de confianza.
 DJANGO_HSTS_SEGUNDOS=0
-DJANGO_EXIGIR_2FA=1
+DJANGO_EXIGIR_2FA=0
 DJANGO_CSP_SOLO_INFORME=1
 DJANGO_SESION_HORAS=12
 DJANGO_ACCESOS_MESES=12
