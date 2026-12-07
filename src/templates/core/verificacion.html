@@ -1,0 +1,37 @@
+{% extends "pagina.html" %}
+
+{% block titulo %}Verificación en dos pasos{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'core:mi_cuenta' %}">← Mi cuenta</a></p>
+<h1>Verificación en dos pasos</h1>
+
+{% if activa %}
+<section class="tarjeta-seccion">
+  <p>La verificación en dos pasos está <strong>activa</strong>: al ingresar se le pide, además de la contraseña, un código de 6 dígitos de su aplicación autenticadora.</p>
+  <form method="post" class="form-cuenta">
+    {% csrf_token %}
+    <input type="hidden" name="accion" value="desactivar">
+    <label>Para desactivarla, escriba el código actual
+      <input type="text" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>
+    <div><button class="boton secundario" type="submit">Desactivar</button></div>
+  </form>
+  <p class="tenue">Si perdió el teléfono, un administrador puede restablecerla.</p>
+</section>
+{% else %}
+<section class="tarjeta-seccion">
+  {% if obligatoria %}<p class="error">Su rol exige la verificación en dos pasos. Actívela para continuar usando el sistema.</p>{% endif %}
+  <p>1. Instale en su teléfono una aplicación autenticadora (Google Authenticator, Microsoft Authenticator, FreeOTP, Aegis u otra).</p>
+  <p>2. Agregue una cuenta nueva con «ingresar una clave de configuración» y escriba esta clave (tipo: basada en tiempo):</p>
+  <p><code style="font-size:1.25rem;letter-spacing:.08em">{{ secreto }}</code></p>
+  <p class="tenue">Desde el teléfono también puede abrir este enlace: <a href="{{ uri }}">{{ uri }}</a></p>
+  <p>3. Escriba aquí el código de 6 dígitos que muestra la aplicación:</p>
+  <form method="post" class="form-cuenta">
+    {% csrf_token %}
+    <label>Código <input type="text" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus></label>
+    <div><button class="boton" type="submit">Activar</button></div>
+  </form>
+  <p class="tenue">La clave se muestra solo mientras la activa. No la comparta ni la guarde en lugares inseguros.</p>
+</section>
+{% endif %}
+{% endblock %}

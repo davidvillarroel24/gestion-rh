@@ -29,7 +29,8 @@
     {% if user.creado_por %}<dt>Creado por</dt><dd>{{ user.creado_por }}</dd>{% endif %}
   </dl>
   <p class="tenue">El rol, las áreas y los municipios los cambia {% if user.creado_por %}{{ user.creado_por }}{% else %}el administrador{% endif %}.</p>
-  <p><a class="boton secundario" href="{% url 'core:cambiar_clave' %}">Cambiar contraseña</a></p>
+  <p><a class="boton secundario" href="{% url 'core:cambiar_clave' %}">Cambiar contraseña</a>
+    <a class="boton secundario" href="{% url 'core:verificacion' %}">Verificación en dos pasos: {% if user.totp_activo %}activa{% else %}activar{% endif %}</a></p>
 </section>
 
 <style>

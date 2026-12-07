@@ -25,6 +25,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from simple_history.models import HistoricalRecords
 
+from core.archivos import validar_documento
 from core.models import Catalogo, CatalogoPorUnidad, Entidad, TipoDocumento, TipoEvento, Unidad
 from territorio.models import Municipio
 
@@ -439,7 +440,7 @@ class Documento(models.Model):
     proyecto = models.ForeignKey(Proyecto, on_delete=models.CASCADE, related_name="documentos")
     tipo = models.ForeignKey(TipoDocumento, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     nombre = models.CharField(max_length=200, blank=True)
-    archivo = models.FileField(upload_to=_ruta_documento)
+    archivo = models.FileField(upload_to=_ruta_documento, validators=[validar_documento])
     subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                                    editable=False, related_name="+")
     subido_en = models.DateTimeField(auto_now_add=True)

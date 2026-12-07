@@ -442,8 +442,11 @@ def guardar_persona(d, ctx):
 
 
 def exportar_personas(qs, usuario):
+    # La CI completa solo la ve quien puede editar personas (la necesita para reimportar); el resto, enmascarada.
+    ve_ci = usuario.has_perm("core.change_persona")
     for p in Persona.objects.order_by("nombre"):
-        yield [p.nombre, p.ci or "", p.telefono, p.correo]
+        ci = (p.ci or "") if ve_ci or not p.ci else f"***{p.ci[-3:]}"
+        yield [p.nombre, ci, p.telefono, p.correo]
 
 
 def tabla_catalogo(clave, modelo, extras=()):

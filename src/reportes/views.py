@@ -149,7 +149,7 @@ def ficha_excel(request):
     if not request.user.has_perm("proyectos.view_proyecto"):
         return HttpResponse(status=403)
     _, _, fichas = _fichas(request)
-    libro = excel_ficha.libro(fichas)
+    libro = excel_ficha.libro(fichas, request.user.get_username())
     salida = io.BytesIO()
     libro.save(salida)
     respuesta = HttpResponse(salida.getvalue(), content_type=XLSX)

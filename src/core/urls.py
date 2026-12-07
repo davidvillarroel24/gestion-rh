@@ -7,9 +7,10 @@ app_name = "core"
 
 urlpatterns = [
     path("", views.inicio, name="inicio"),
-    path("ingresar/", auth_views.LoginView.as_view(redirect_authenticated_user=True), name="ingresar"),
+    path("ingresar/", accesos.VistaIngreso.as_view(), name="ingresar"),
     path("salir/", auth_views.LogoutView.as_view(), name="salir"),
     path("cambiar-clave/", accesos.cambiar_clave, name="cambiar_clave"),
+    path("verificacion/", accesos.verificacion, name="verificacion"),
     path("mi-cuenta/", usuarios.mi_cuenta, name="mi_cuenta"),
     path("usuarios/", usuarios.lista, name="usuarios"),
     path("usuarios/nuevo/", usuarios.formulario, name="usuario_nuevo"),

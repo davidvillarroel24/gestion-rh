@@ -7,7 +7,9 @@
   <h1>Gestión RH</h1>
   <p class="sub">SDMAyRH — Gobernación de Cochabamba</p>
 
-  {% if form.errors %}
+  {% if mensaje_ingreso %}
+    <p class="error">{{ mensaje_ingreso }}</p>
+  {% elif form.errors %}
     <p class="error">Usuario o contraseña incorrectos.</p>
   {% endif %}
 
@@ -17,6 +19,8 @@
     <input type="text" name="username" id="id_username" autocomplete="username" autofocus required>
     <label for="id_password">Contraseña</label>
     <input type="password" name="password" id="id_password" autocomplete="current-password" required>
+    <label for="id_codigo">Código de verificación <small>(solo si activó la verificación en dos pasos)</small></label>
+    <input type="text" name="codigo" id="id_codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
     <input type="hidden" name="next" value="{{ next }}">
     <button type="submit">Ingresar</button>
   </form>

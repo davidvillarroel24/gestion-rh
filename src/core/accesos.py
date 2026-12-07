@@ -7,10 +7,13 @@ Control de sesiones y auditoría de accesos (con las sesiones de Django, sin tab
   El superusuario ve todo; cada administrador, solo los usuarios que gestiona.
 """
 
+from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import signals, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
+from django.contrib.auth.views import LoginView
 from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
@@ -21,7 +24,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import alcance
+from . import alcance, seguridad
 from .models import Acceso, Usuario
 
 
@@ -54,8 +57,81 @@ def _salida(sender, request, user, **kwargs):
 
 @receiver(signals.user_login_failed)
 def _fallido(sender, credentials, request=None, **kwargs):
-    nombre = credentials.get("username", "")
-    registrar(Acceso.FALLIDO, request, Usuario.objects.filter(username=nombre).first(), nombre=nombre, sesion="-")
+    # Solo se guarda el nombre si es de un usuario real: lo que se escribe en un intento fallido puede ser
+    # una contraseña puesta por error en el campo de usuario, y no debe quedar en el registro.
+    usuario = Usuario.objects.filter(username=credentials.get("username", "")).first()
+    registrar(Acceso.FALLIDO, request, usuario, nombre=usuario.username if usuario else "(desconocido)", sesion="-")
+
+
+# ---------------------------------------------------------------- ingreso: límite de intentos y segundo paso
+
+
+class FormIngreso(AuthenticationForm):
+    codigo = forms.CharField(label="Código de verificación", required=False, max_length=12, strip=True)
+
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        if not user.totp_activo:
+            return
+        paso = seguridad.verificar_codigo(user.totp_secreto, self.cleaned_data.get("codigo", ""), user.totp_ultimo_paso)
+        if paso is None:
+            registrar(Acceso.FALLIDO, self.request, user, sesion="-")  # cuenta para el límite de intentos
+            raise ValidationError("Código de verificación incorrecto o vencido.", code="codigo")
+        Usuario.objects.filter(pk=user.pk).update(totp_ultimo_paso=paso)
+
+
+class VistaIngreso(LoginView):
+    form_class = FormIngreso
+    redirect_authenticated_user = True
+
+    def post(self, request, *args, **kwargs):
+        if seguridad.bloqueado(request, request.POST.get("username", "")):
+            # Sin validar el formulario: así ni siquiera se comprueba la contraseña mientras dure el bloqueo.
+            contexto = self.get_context_data(
+                form=self.form_class(request=request),
+                mensaje_ingreso="Demasiados intentos. Espere unos minutos e intente de nuevo.")
+            return self.render_to_response(contexto, status=429)
+        return super().post(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        form = contexto.get("form")
+        if form is not None and form.is_bound:
+            for error in form.non_field_errors().as_data():
+                if error.code in ("codigo", "bloqueado"):
+                    contexto["mensaje_ingreso"] = error.message
+        return contexto
+
+
+@login_required
+def verificacion(request):
+    """Activar o desactivar la verificación en dos pasos (TOTP) de la cuenta propia."""
+    u = request.user
+    if request.method == "POST" and request.POST.get("accion") == "desactivar":
+        paso = seguridad.verificar_codigo(u.totp_secreto, request.POST.get("codigo", ""), u.totp_ultimo_paso)
+        if u.totp_activo and paso is not None:
+            Usuario.objects.filter(pk=u.pk).update(totp_activo=False, totp_secreto="", totp_ultimo_paso=0)
+            registrar(Acceso.DOS_PASOS_DESACTIVADO, request, u)
+            messages.success(request, "Verificación en dos pasos desactivada.")
+            return redirect("core:mi_cuenta")
+        messages.error(request, "Código incorrecto o vencido.")
+        return redirect("core:verificacion")
+    if u.totp_activo:
+        return render(request, "core/verificacion.html", {"activa": True, "obligatoria": False})
+    secreto = request.session.get("totp_pendiente") or seguridad.generar_secreto()
+    request.session["totp_pendiente"] = secreto
+    if request.method == "POST":
+        paso = seguridad.verificar_codigo(secreto, request.POST.get("codigo", ""))
+        if paso is not None:
+            Usuario.objects.filter(pk=u.pk).update(totp_secreto=secreto, totp_activo=True, totp_ultimo_paso=paso)
+            request.session.pop("totp_pendiente", None)
+            registrar(Acceso.DOS_PASOS_ACTIVADO, request, u)
+            messages.success(request, "Verificación en dos pasos activada. Desde ahora se le pedirá un código al ingresar.")
+            return redirect(alcance.pagina_inicio(u))
+        messages.error(request, "Código incorrecto. Revise que la hora del teléfono sea la correcta e intente de nuevo.")
+    return render(request, "core/verificacion.html", {
+        "activa": False, "obligatoria": settings.EXIGIR_2FA and seguridad.es_privilegiado(u),
+        "secreto": seguridad.secreto_legible(secreto), "uri": seguridad.uri_otpauth(secreto, u.username)})
 
 
 # ---------------------------------------------------------------- contraseña obligatoria

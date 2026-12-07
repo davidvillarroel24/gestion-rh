@@ -5,7 +5,7 @@ from django.utils.html import format_html
 from django.contrib.auth.admin import UserAdmin
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import Entidad, Logo, Persona, TipoDocumento, TipoEvento, TipoFuente, Unidad, Usuario
+from .models import Acceso, Entidad, Logo, Persona, TipoDocumento, TipoEvento, TipoFuente, Unidad, Usuario
 from .texto import normalizar
 
 
@@ -78,6 +78,36 @@ class UsuarioAdmin(UserAdmin, SimpleHistoryAdmin):
     @admin.display(description="Roles")
     def roles(self, obj):
         return ", ".join(obj.groups.values_list("name", flat=True)) or "—"
+
+    actions = ["restablecer_dos_pasos"]
+
+    @admin.action(description="Restablecer la verificación en dos pasos (pierde el teléfono)")
+    def restablecer_dos_pasos(self, request, queryset):
+        from .accesos import registrar
+
+        for usuario in queryset.filter(totp_activo=True):
+            registrar(Acceso.DOS_PASOS_DESACTIVADO, request, usuario, actor=request.user)
+        n = queryset.update(totp_activo=False, totp_secreto="", totp_ultimo_paso=0)
+        self.message_user(request, f"Verificación en dos pasos restablecida en {n} usuario(s): la activan de nuevo al ingresar.")
+
+
+@admin.register(Acceso)
+class AccesoAdmin(admin.ModelAdmin):
+    """Registro de accesos: solo lectura para todos, también para el superusuario (es evidencia de auditoría)."""
+
+    list_display = ["fecha", "evento", "nombre_usuario", "ip"]
+    list_filter = ["evento"]
+    search_fields = ["nombre_usuario", "ip"]
+    date_hierarchy = "fecha"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Logo)

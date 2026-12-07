@@ -28,6 +28,7 @@
 .ficha .detalle-accion div { padding: 2px 0; }
 .ficha .nota { display: block; font-size: 12px; font-weight: 400; color: #52606d; }
 .ficha .municipios-accion { margin-top: 6px; padding-top: 6px !important; border-top: 1px solid #000; font-size: 16px; }
+.pie-ficha { margin: 6px 0 0; font-size: 11px; color: #52606d; }
 .mapa-ficha { height: 300px; margin-bottom: 8px; border: 1px solid #cbd2d9; }
 
 @media print {
@@ -39,6 +40,7 @@
   .ficha tr { break-inside: avoid; }
   .ficha th, .ficha td { padding: 5px 8px; }
   .mapa-ficha { height: 210px; }
-  .leaflet-control-container { display: none; }
+  /* Se ocultan los botones del mapa pero NO la atribución: la licencia de OpenStreetMap exige citarlo. */
+  .leaflet-control-container .leaflet-control:not(.leaflet-control-attribution) { display: none; }
 }
 .punto-proyecto svg { display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }

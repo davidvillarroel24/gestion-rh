@@ -5,7 +5,7 @@
 
 {% block head %}
   {{ block.super }}
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/dist/leaflet.css' %}">
   <link rel="stylesheet" href="{% static 'reportes/ficha.css' %}">
 {% endblock %}
 
@@ -76,6 +76,7 @@
     <tr><th colspan="2" class="total">TOTAL:</th>
       <td colspan="4" class="grande">{% if f.total %}{{ f.total_texto }} Bs ({{ f.total_letras }}){% else %}—{% endif %}</td></tr>
   </table>
+  <p class="pie-ficha">Generado por Gestión RH el {% now "d/m/Y H:i" %} · usuario {{ user.get_username }} · Información referencial: no sustituye a los documentos oficiales.</p>
 </article>
 {% endfor %}
 
@@ -83,6 +84,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'vendor/leaflet/dist/leaflet.js' %}"></script>
 <script type="module" src="{% static 'reportes/ficha.js' %}"></script>
 {% endblock %}

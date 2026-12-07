@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import close_old_connections, connection
 from django.http import HttpResponse, JsonResponse
@@ -315,6 +315,11 @@ def importar(request):
             return redirect("licencias:importar")
         if archivo.size > 20 * 1024 * 1024:
             messages.error(request, "El archivo pasa de 20 MB.")
+            return redirect("licencias:importar")
+        try:
+            validar_contenido(archivo, ("xlsx", "xlsm"))
+        except ValidationError as e:
+            messages.error(request, e.messages[0])
             return redirect("licencias:importar")
         importacion = Importacion(tipo=Importacion.TABULAR, destino="licencias:planilla", usuario=request.user,
                                   nombre_archivo=archivo.name[:255], archivo=archivo, opciones={"origen": "planilla"})

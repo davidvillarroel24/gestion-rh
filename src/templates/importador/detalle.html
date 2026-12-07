@@ -1,11 +1,12 @@
 {% extends "pagina.html" %}
+{% load static %}
 
 {% block titulo %}Importación {{ importacion.pk }}{% endblock %}
 
 {% block head %}
   {{ block.super }}
   {% if importacion.tipo == "espacial" %}
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/dist/leaflet.css' %}">
   {% endif %}
 {% endblock %}
 
@@ -106,7 +107,7 @@
 
 {% block scripts %}
 {% if importacion.tipo == "espacial" %}
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'vendor/leaflet/dist/leaflet.js' %}"></script>
 {% if importacion.destino == "geometrias" %}{{ tipos_elemento|json_script:"tipos-elemento" }}{{ unidad_de_proyecto|json_script:"unidad-de-proyecto" }}{% endif %}
 <script>
   // Vista previa: lo que trae el archivo, sobre OpenStreetMap.

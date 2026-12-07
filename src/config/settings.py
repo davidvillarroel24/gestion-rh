@@ -74,8 +74,12 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     # Primer ingreso o contraseña restablecida: lleva a «Cambiar contraseña» antes que a nada.
     "core.accesos.CambioDeClaveObligatorio",
+    # Quien administra debe tener la verificación en dos pasos (si DJANGO_EXIGIR_2FA=1).
+    "core.seguridad.ExigirDosPasos",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Permissions-Policy y Content-Security-Policy (esta última en modo informe, ver core/seguridad.py).
+    "core.seguridad.CabecerasSeguridad",
     # Auditoría: registra qué usuario hizo cada cambio.
     "simple_history.middleware.HistoryRequestMiddleware",
 ]
@@ -115,7 +119,8 @@ DATABASES = {
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    # 12 caracteres: la línea base que pide AGETIC en su norma técnica de hosting.
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
@@ -199,6 +204,29 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
+    # HSTS: el navegador solo usará HTTPS con este dominio. Sin includeSubDomains ni preload a propósito:
+    # el dominio se comparte con otros servicios y eso no se decide desde esta aplicación.
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SEGUNDOS", "31536000"))
+
+X_FRAME_OPTIONS = "DENY"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+# Sesión de una jornada (12 h), no las dos semanas por defecto de Django.
+SESSION_COOKIE_AGE = int(os.environ.get("DJANGO_SESION_HORAS", "12")) * 3600
+
+# Límite de intentos de ingreso (se cuentan en el registro de accesos).
+LOGIN_VENTANA_MINUTOS = 15
+LOGIN_MAX_INTENTOS_USUARIO = 5
+LOGIN_MAX_INTENTOS_IP = 20
+
+# Verificación en dos pasos obligatoria para quienes administran (poner DJANGO_EXIGIR_2FA=1 en producción).
+EXIGIR_2FA = os.environ.get("DJANGO_EXIGIR_2FA", "0") == "1"
+
+# La política de contenido (CSP) empieza en modo informe; pasar a 0 cuando la consola del navegador salga limpia.
+CSP_SOLO_INFORME = os.environ.get("DJANGO_CSP_SOLO_INFORME", "1") == "1"
+
+# Cuánto se conservan los registros de acceso (IP y navegador). Ver «manage.py purgar_accesos».
+ACCESOS_CONSERVAR_MESES = int(os.environ.get("DJANGO_ACCESOS_MESES", "12"))
 
 LOGGING = {
     "version": 1,

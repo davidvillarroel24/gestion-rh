@@ -4,6 +4,8 @@ columnas A–F, etiquetas en A:B, contenido en C:F, Arial, bordes finos, una hoj
 por ficha y área de impresión ajustada a una página de ancho.
 """
 
+from datetime import datetime
+
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 
@@ -106,7 +108,7 @@ def _llenar(h, f):
     h.hoja.sheet_properties.pageSetUpPr.fitToPage = True
 
 
-def libro(fichas):
+def libro(fichas, usuario=""):
     salida = Workbook()
     salida.remove(salida.active)
     for i, f in enumerate(fichas, start=1):
@@ -114,4 +116,10 @@ def libro(fichas):
         _llenar(_Hoja(salida.create_sheet(nombre if len(fichas) == 1 or f["proyecto"] else f"Ficha {i}")), f)
     if not fichas:
         salida.create_sheet("Ficha técnica")["A1"] = "No hay proyectos con esos filtros."
+    nota = (f"Generado por Gestión RH el {datetime.now():%d/%m/%Y %H:%M}" + (f" · usuario {usuario}" if usuario else "")
+            + " · Información referencial: no sustituye a los documentos oficiales.")
+    for hoja in salida.worksheets:
+        # Pie de impresión (no agrega filas a la hoja).
+        hoja.oddFooter.center.text = nota
+        hoja.oddFooter.center.size = 8
     return salida

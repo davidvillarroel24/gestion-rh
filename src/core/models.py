@@ -143,7 +143,8 @@ class Persona(models.Model):
         ordering = ["nombre"]
 
     def __str__(self):
-        return f"{self.nombre} ({self.ci})" if self.ci else self.nombre
+        # La CI no se muestra completa en listas ni selectores: solo se reconoce por sus últimos dígitos.
+        return f"{self.nombre} (CI ***{self.ci[-3:]})" if self.ci else self.nombre
 
     def save(self, *args, **kwargs):
         self.nombre = " ".join(self.nombre.split())
@@ -168,7 +169,15 @@ class Usuario(AbstractUser):
         "debe cambiar la contraseña", default=False,
         help_text="Al ingresar se le pide una contraseña nueva (usuarios nuevos y contraseñas restablecidas).")
 
-    history = HistoricalRecords(excluded_fields=["password", "last_login"], m2m_fields=[unidades, municipios])
+    # Verificación en dos pasos (TOTP). El secreto nunca va al historial de cambios.
+    totp_secreto = models.CharField(max_length=64, blank=True, editable=False)
+    totp_activo = models.BooleanField("verificación en dos pasos", default=False, editable=False)
+    totp_ultimo_paso = models.BigIntegerField(default=0, editable=False,
+                                              help_text="Último código usado: no se acepta dos veces.")
+
+    history = HistoricalRecords(
+        excluded_fields=["password", "last_login", "totp_secreto", "totp_activo", "totp_ultimo_paso"],
+        m2m_fields=[unidades, municipios])
 
     class Meta:
         verbose_name = "usuario"
@@ -183,9 +192,12 @@ class Acceso(models.Model):
 
     INGRESO, SALIDA, FALLIDO = "ingreso", "salida", "fallido"
     CAMBIO_CLAVE, CLAVE_RESTABLECIDA, SESION_CERRADA = "cambio_clave", "clave_restablecida", "sesion_cerrada"
+    DOS_PASOS_ACTIVADO, DOS_PASOS_DESACTIVADO = "dos_pasos_on", "dos_pasos_off"
     EVENTOS = [(INGRESO, "Ingreso"), (SALIDA, "Salida"), (FALLIDO, "Intento fallido"),
                (CAMBIO_CLAVE, "Cambió su contraseña"), (CLAVE_RESTABLECIDA, "Contraseña restablecida"),
-               (SESION_CERRADA, "Sesión cerrada por un administrador")]
+               (SESION_CERRADA, "Sesión cerrada por un administrador"),
+               (DOS_PASOS_ACTIVADO, "Activó la verificación en dos pasos"),
+               (DOS_PASOS_DESACTIVADO, "Desactivó la verificación en dos pasos")]
 
     fecha = models.DateTimeField(auto_now_add=True, db_index=True)
     evento = models.CharField(max_length=20, choices=EVENTOS)

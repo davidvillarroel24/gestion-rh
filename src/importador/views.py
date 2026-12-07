@@ -10,11 +10,13 @@ from xml.sax.saxutils import escape
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from core import alcance
+from core.archivos import CARGAS, validar_contenido
 from proyectos import consultas
 from proyectos.models import Geometria, TipoElemento
 
@@ -49,6 +51,11 @@ def _archivo_valido(request, archivo):
         return False
     if archivo.size > TAMANO_MAXIMO:
         messages.error(request, "El archivo supera los 20 MB.")
+        return False
+    try:
+        validar_contenido(archivo, CARGAS)
+    except ValidationError as e:
+        messages.error(request, e.messages[0])
         return False
     return True
 

@@ -18,6 +18,8 @@ export function crearMapa() {
   // los botones + / − van de a medio nivel.
   mapa = L.map("mapa", { zoomControl: false, boxZoom: false, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 120 });
   crearControlZoom(mapa);
+  // Los límites municipales no son los oficiales (Ley 339): se avisa en el mapa y en las imágenes exportadas.
+  mapa.attributionControl.addAttribution("Cartografía referencial, sin validez de delimitación territorial");
   mapa.createPane("limites").style.zIndex = 350;
   mapa.createPane("proyectos").style.zIndex = 450;
   mapa.createPane("puntos").style.zIndex = 460; // puntos siempre encima de polígonos: si no, quedan tapados y no se pueden pinchar

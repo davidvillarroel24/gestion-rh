@@ -11,7 +11,7 @@ document.querySelectorAll(".mapa-ficha").forEach((div) => {
   const mapa = L.map(div, { zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false,
                             doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0.25 });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-              { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(mapa);
+              { maxZoom: 18, attribution: "© OpenStreetMap contributors · Límites referenciales, sin validez de delimitación territorial" }).addTo(mapa);
   const municipios = L.geoJSON(limites, {
     style: { color: "#444", weight: 2, dashArray: "6 4", fill: true, fillColor: "#444", fillOpacity: 0.05 },
     interactive: false,
