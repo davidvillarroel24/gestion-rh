@@ -135,7 +135,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    # El de WhiteNoise sin seguir los sourceMappingURL de static/vendor (ver core/estaticos.py).
+    "staticfiles": {"BACKEND": "core.estaticos.Estaticos"},
 }
 
 # Documentos subidos. No se sirven como estáticos públicos: se descargan

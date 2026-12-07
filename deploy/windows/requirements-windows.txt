@@ -1,0 +1,4 @@
+# Dependencias del servidor en Windows: las mismas del proyecto + waitress
+# (gunicorn, que usa el Dockerfile, no funciona en Windows).
+-r ../../requirements.txt
+waitress==3.0.2

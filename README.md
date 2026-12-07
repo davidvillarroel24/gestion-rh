@@ -180,6 +180,12 @@ cd src
 
 (Necesitan permiso para crear una base de prueba con PostGIS; en Docker funcionan directo.)
 
+## Servidor en una PC con Windows (sin Docker)
+
+Para alojar el sistema dentro de la red de la Gobernación en una PC con Windows: servicios de
+Windows con waitress (Django) + Caddy (HTTPS) + el PostgreSQL local, firewall limitado a las redes
+autorizadas y respaldo diario. Scripts y pasos en [deploy/windows/LEEME.md](deploy/windows/LEEME.md).
+
 ## Despliegue en el VPS compartido (Contabo)
 
 El VPS lo comparten varios proyectos. **Solo el proxy compartido** (Caddy en `/srv/proxy`) usa los puertos 80/443: este stack no publica puertos, se conecta a la red `proxy` y declara su dominio con las etiquetas `caddy` del servicio `web`. La base de datos queda en la red interna `interna`, sin acceso desde afuera ni desde otros proyectos. Cada contenedor tiene límite de memoria y CPU.

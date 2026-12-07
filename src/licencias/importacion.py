@@ -24,6 +24,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
 from core import alcance
+from core.archivos import validar_contenido
 from core.texto import normalizar
 from importador.models import Importacion
 from importador.reversion import revertir

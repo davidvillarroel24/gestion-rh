@@ -1,0 +1,158 @@
+﻿# Rutas, nombres y funciones que comparten los scripts de deploy/windows.
+# No se ejecuta solo: lo cargan los demás con  . "$PSScriptRoot\comun.ps1"
+
+$ErrorActionPreference = 'Stop'
+
+# --- Rutas del servidor (para probar en otra carpeta: $env:GESTIONRH_RAIZ) ---
+$Raiz      = if ($env:GESTIONRH_RAIZ) { $env:GESTIONRH_RAIZ } else { 'C:\GestionRH' }
+$App       = Join-Path $Raiz 'app'            # copia (git clone) del repositorio, solo para producción
+$Src       = Join-Path $App 'src'
+$EnvProd   = Join-Path $App 'deploy\.env'      # configuración de producción (no se versiona)
+$Venv      = Join-Path $Raiz 'venv'
+$Py        = Join-Path $Venv 'Scripts\python.exe'
+$Herr      = Join-Path $Raiz 'herramientas'    # nssm.exe y caddy.exe
+$Logs      = Join-Path $Raiz 'logs'
+$Respaldos = Join-Path $Raiz 'respaldos'
+$CaddyDir  = Join-Path $Raiz 'caddy'
+$Media     = Join-Path $Src 'media'
+
+# --- Servicios de Windows ---
+$SvcWeb    = 'GestionRH-web'      # waitress (Django)
+$SvcCaddy  = 'GestionRH-caddy'    # Caddy (HTTPS)
+$PuertoWeb = 8000                 # solo escucha en 127.0.0.1; desde la red se entra por Caddy (443)
+
+# --- PostgreSQL de esta PC: el 17 (puerto 5433) es el que tiene PostGIS ---
+$PgBin     = 'C:\Program Files\PostgreSQL\17\bin'
+
+function Test-Admin {
+    ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Assert-Admin {
+    if (-not (Test-Admin)) {
+        throw 'Este script necesita PowerShell "Ejecutar como administrador".'
+    }
+}
+
+# IP de la conexión de red activa (la que tiene puerta de enlace). Avisa si la da el DHCP.
+function Get-IPLocal {
+    $c = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+        Select-Object -First 1
+    if (-not $c) { throw 'No se encontró una conexión de red activa; indique -IP.' }
+    if ((Get-NetIPInterface -InterfaceIndex $c.InterfaceIndex -AddressFamily IPv4).Dhcp -eq 'Enabled') {
+        Write-Warning 'La IP la asigna el DHCP y podría cambiar: pida a Infraestructura una IP fija o reservada.'
+    }
+    $c.IPv4Address[0].IPAddress
+}
+
+function Write-Paso([string]$texto) {
+    Write-Host ''
+    Write-Host "==> $texto" -ForegroundColor Cyan
+}
+
+# Ejecuta un programa externo y corta si termina con error. En Windows PowerShell 5.1, con
+# ErrorActionPreference=Stop, cualquier línea que un programa escriba en stderr (git, pip y
+# pg_dump informan progreso ahí) se volvería un error fatal; por eso se relaja solo aquí.
+function Invoke-Programa {
+    param([Parameter(Mandatory)][string]$Exe, [string[]]$Argumentos = @())
+    $previo = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Exe @Argumentos 2>&1 | ForEach-Object { Write-Host "    $_" }
+        $codigo = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previo
+    }
+    if ($codigo -ne 0) {
+        throw "Falló: $Exe $($Argumentos -join ' ') (código $codigo)"
+    }
+}
+
+# Igual que Invoke-Programa pero devuelve la salida (para consultas cortas a psql).
+function Get-SalidaPrograma {
+    param([Parameter(Mandatory)][string]$Exe, [string[]]$Argumentos = @())
+    $previo = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $salida = & $Exe @Argumentos 2>&1
+        $codigo = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previo
+    }
+    if ($codigo -ne 0) {
+        throw "Falló: $Exe $($Argumentos -join ' ') (código $codigo): $salida"
+    }
+    ($salida | Out-String).Trim()
+}
+
+# Lee un .env (CLAVE=valor) igual que config/settings.py.
+function Read-ArchivoEnv([string]$ruta) {
+    $valores = @{}
+    if (-not (Test-Path $ruta)) { return $valores }
+    foreach ($linea in [IO.File]::ReadAllLines($ruta)) {
+        $linea = $linea.Trim()
+        if (-not $linea -or $linea.StartsWith('#') -or -not $linea.Contains('=')) { continue }
+        $i = $linea.IndexOf('=')
+        $valores[$linea.Substring(0, $i).Trim()] = $linea.Substring($i + 1).Trim().Trim('"', "'")
+    }
+    $valores
+}
+
+# UTF-8 sin BOM: Python (settings.py) y Caddy lo leen tal cual.
+function Write-TextoUtf8([string]$ruta, [string]$texto) {
+    [IO.File]::WriteAllText($ruta, $texto, (New-Object Text.UTF8Encoding $false))
+}
+
+function New-Secreto([int]$bytes = 32) {
+    $buffer = New-Object byte[] $bytes
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($buffer)
+    -join ($buffer | ForEach-Object { $_.ToString('x2') })
+}
+
+# Corre manage.py con el Python de producción (lee deploy\.env de la copia de producción).
+function Invoke-Manage([string[]]$Argumentos) {
+    Push-Location $Src
+    try { Invoke-Programa $Py (@('manage.py') + $Argumentos) } finally { Pop-Location }
+}
+
+# Arma el Caddyfile: HTTPS en el puerto indicado hacia waitress en 127.0.0.1.
+function New-Caddyfile {
+    param(
+        [Parameter(Mandatory)][string[]]$Sitios,   # nombres o IP por los que se entra
+        [string]$Certificado,                       # vacío = certificado propio de Caddy (tls internal)
+        [string]$Clave,
+        [int]$PuertoHttps = 443,
+        [int]$PuertoDestino = $PuertoWeb,
+        [string]$Log = (Join-Path $Logs 'caddy.log')
+    )
+    $direcciones = ($Sitios | ForEach-Object { "https://${_}:$PuertoHttps" }) -join ', '
+    $tls = if ($Certificado) { "tls `"$($Certificado -replace '\\','/')`" `"$($Clave -replace '\\','/')`"" } else { 'tls internal' }
+@"
+# Generado por deploy/windows/2-servicios.ps1. Se regenera al volver a correrlo.
+{
+	# Sin API de administración (no hace falta: los cambios se aplican reiniciando el servicio).
+	admin off
+	# Solo HTTPS: no abre el puerto 80 (el firewall tampoco lo permite).
+	auto_https disable_redirects
+	# Corre como servicio: no intenta instalar su certificado raíz en Windows.
+	skip_install_trust
+	https_port $PuertoHttps
+	log {
+		output file "$($Log -replace '\\','/')" {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}
+
+$direcciones {
+	$tls
+	encode gzip
+	# Registro de accesos (IP de cada visita) en el mismo archivo.
+	log
+	# waitress confía en estas cabeceras solo si vienen de 127.0.0.1 (ver servir.py).
+	reverse_proxy 127.0.0.1:$PuertoDestino
+}
+"@
+}

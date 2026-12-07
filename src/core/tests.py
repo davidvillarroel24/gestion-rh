@@ -156,11 +156,19 @@ class AdminTests(BaseRolesTests):
     def test_paginas_del_admin_abren(self):
         from django.contrib import admin
 
-        self.client.force_login(Usuario.objects.create_superuser("root", password="clave-de-prueba-123"))
-        for modelo in admin.site._registry:
+        from django.test import RequestFactory
+
+        root = Usuario.objects.create_superuser("root", password="clave-de-prueba-123")
+        self.client.force_login(root)
+        pedido = RequestFactory().get("/admin/")
+        pedido.user = root
+        for modelo, modelo_admin in admin.site._registry.items():
             info = (modelo._meta.app_label, modelo._meta.model_name)
-            for url in (f"/admin/{info[0]}/{info[1]}/", f"/admin/{info[0]}/{info[1]}/add/"):
-                self.assertEqual(self.client.get(url).status_code, 200, url)
+            self.assertEqual(self.client.get(f"/admin/{info[0]}/{info[1]}/").status_code, 200, info)
+            # Los registros de solo lectura (ej. accesos) no se pueden agregar a mano.
+            esperado = 200 if modelo_admin.has_add_permission(pedido) else 403
+            url = f"/admin/{info[0]}/{info[1]}/add/"
+            self.assertEqual(self.client.get(url).status_code, esperado, url)
         self.assertEqual(self.client.get(f"/admin/territorio/municipio/{self.punata.pk}/change/").status_code, 200)
         self.assertEqual(self.client.get(f"/admin/territorio/municipio/{self.punata.pk}/history/").status_code, 200)
 
