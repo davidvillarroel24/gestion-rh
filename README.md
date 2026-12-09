@@ -2,9 +2,9 @@
 
 Sistema de gestión y seguimiento de proyectos de la Secretaría Departamental de Medio Ambiente y Recursos Hídricos (Gobernación de Cochabamba).
 
-**Stack**: Django 5.2 + GeoDjango · PostgreSQL 17 + PostGIS 3.5 · Docker · dominio **https://gestion-rh.modaldevj.com**
+**Stack**: Django 5.2 + GeoDjango · PostgreSQL 17 + PostGIS 3.5 · producción en un servidor Windows dentro de la red de la Gobernación (waitress + Caddy, ver [deploy/windows/LEEME.md](deploy/windows/LEEME.md)); Docker para el VPS (sin datos reales)
 
-> El diseño completo (modelo de datos, decisiones, plan por fases) vive en el documento de diseño del proyecto (`README.md` de la carpeta superior, fuera de este repositorio).
+> El diseño completo (modelo de datos, decisiones, plan por fases) vive en el **README de diseño**: [docs/diseno.md](docs/diseno.md).
 
 ## Estructura
 
