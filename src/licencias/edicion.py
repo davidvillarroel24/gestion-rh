@@ -346,7 +346,9 @@ def tramite(request, pk):
         messages.success(request, "Cambios guardados.")
         _avisar_repetidos(request, t)
         return redirect("licencias:tramite", t.pk)
-    estado = tabla.Contexto().estado_vencimiento(t)
+    ctx = tabla.Contexto()
+    ctx.marcar_superados([t])
+    estado = ctx.estado_vencimiento(t)
     return render(request, "licencias/tramite.html", {
         "form": form, "tramite": t, "puede_editar": puede_editar,
         "puede_papelera": usuario.has_perm("licencias.delete_tramite"),

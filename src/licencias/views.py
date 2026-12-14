@@ -6,7 +6,7 @@ from datetime import date
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.core.paginator import Paginator
@@ -23,7 +23,7 @@ from core import alcance
 
 from territorio.models import Municipio
 
-from . import carga, tabla
+from . import alertas as calculo, carga, revision, tabla
 from .models import COLUMNAS, Categoria, ConfiguracionLicencias, Feriado, TipoDocumentoAmbiental, TipoIngreso, Tramite
 
 POR_PAGINA = 50
@@ -148,6 +148,72 @@ def excel(request):
     return respuesta
 
 
+# ---------------------------------------------------------------- revisor de datos (11.5, §11.6)
+
+
+def _miles(n):
+    return f"{n:,}".replace(",", ".")
+
+
+@login_required
+def revision_datos(request):
+    """Lo escrito que no coincide con la configuración, para asignarlo de una vez (Administrador de licencias)."""
+    _solo_administrador(request.user)
+    seccion = request.GET.get("seccion") or request.POST.get("seccion") or "categoria"
+    if seccion not in dict(revision.SECCIONES):
+        seccion = "categoria"
+    volver = f"{reverse('licencias:revision')}?seccion={seccion}"
+
+    if request.method == "POST":
+        accion, clave, usuario = request.POST.get("accion"), request.POST.get("clave", ""), request.user
+        try:
+            if seccion in revision.LISTAS:
+                modelo = revision.LISTAS[seccion][1]
+                if accion == "coincidentes":
+                    n = revision.asignar_coincidentes(seccion, usuario)
+                    messages.success(request, f"{_miles(n)} trámites asignados a valores que ya están en la configuración.")
+                elif accion == "agregar":
+                    valor, n = revision.agregar_a_lista(seccion, clave, request.POST.get("nombre", ""), usuario)
+                    messages.success(request, f"«{valor}» agregado a la configuración; {_miles(n)} trámites corregidos.")
+                elif accion == "asignar":
+                    valor = modelo.objects.filter(pk=request.POST.get("valor") or 0).first()
+                    if valor is None:
+                        raise ValidationError("Elija un valor de la lista.")
+                    n = revision.asignar_lista(seccion, clave, valor, usuario)
+                    messages.success(request, f"«{request.POST.get('muestra', clave)}» → {valor}: {_miles(n)} trámites corregidos.")
+            elif seccion == "municipio" and accion == "asignar":
+                municipio = revision.municipio_por_id(request.POST.get("valor") or 0)
+                if municipio is None:
+                    raise ValidationError("Elija un municipio.")
+                n = revision.asignar_municipio(clave, municipio, usuario)
+                messages.success(request, f"«{request.POST.get('muestra', clave)}» → {municipio}: agregado a {_miles(n)} AOP.")
+            elif seccion in revision.TEXTOS and accion == "unificar":
+                nuevo = request.POST.get("nombre", "")
+                n = revision.unificar_texto(seccion, clave, nuevo, usuario)
+                messages.success(request, f"«{request.POST.get('muestra', clave)}» → «{' '.join(nuevo.split())}»: "
+                                          f"{_miles(n)} trámites corregidos.")
+        except ValidationError as e:
+            messages.error(request, " ".join(e.messages))
+        return redirect(volver)
+
+    contexto = {"secciones": revision.SECCIONES, "seccion": seccion, "titulo_seccion": dict(revision.SECCIONES)[seccion]}
+    if seccion in revision.LISTAS:
+        grupos = revision.pendientes_lista(seccion)
+        contexto.update(tipo="lista", grupos=grupos, opciones=revision.LISTAS[seccion][1].objects.filter(activo=True),
+                        total=sum(g.cantidad for g in grupos), coinciden=sum(g.cantidad for g in grupos if g.coincide))
+    elif seccion == "municipio":
+        grupos = revision.pendientes_municipio()
+        contexto.update(tipo="municipio", grupos=grupos, opciones=Municipio.objects.order_by("nombre"),
+                        total=sum(g.cantidad for g in grupos))
+    elif seccion in revision.TEXTOS:
+        grupos = revision.pendientes_texto(seccion)
+        contexto.update(tipo="texto", grupos=grupos, total=sum(g.cantidad for g in grupos),
+                        a_revisar=sum(1 for g in grupos if g.sugerencias or len(g.formas) > 1))
+    else:
+        contexto.update(tipo="controles", controles=revision.controles())
+    return render(request, "licencias/revision.html", contexto)
+
+
 # ---------------------------------------------------------------- configuración (Administrador de licencias)
 
 # clave -> (título, modelo, campos, ayuda)
@@ -206,3 +272,108 @@ def configuracion(request):
                 return redirect(volver)
         contexto.update(formset=formset, ayuda=ayuda)
     return render(request, "licencias/configuracion.html", contexto)
+
+
+# ---------------------------------------------------------------- alertas (11.6, §11.5)
+
+SECCIONES_ALERTA = [("vencidos", "Vencidos"), ("por_vencer", "Por vencer"), ("anuales", "Documento anual no presentado"),
+                    ("revisar", "Datos por revisar")]
+COLUMNAS_ALERTA = ["id", "numero", "aop", "tipo_documento", "categoria", "tecnico", "fecha_presentacion", "fecha_resultado"]
+POR_PAGINA_ALERTA = 100
+
+
+def _filtrar_plazos(lista, anio, tecnico):
+    """Los plazos de la lista que cumplen los filtros, y los años presentes (para elegir)."""
+    datos = {t["id"]: t for t in Tramite.objects.filter(id__in=[p.id for p in lista]).values("id", "fecha_presentacion", "tecnico")}
+    anios = sorted({d["fecha_presentacion"].year for d in datos.values() if d["fecha_presentacion"]}, reverse=True)
+    elegidos = []
+    for p in lista:
+        d = datos.get(p.id)
+        if d is None or (anio and (d["fecha_presentacion"] is None or d["fecha_presentacion"].year != anio)):
+            continue
+        if tecnico and tecnico.lower() not in d["tecnico"].lower():
+            continue
+        elegidos.append(p)
+    return elegidos, anios
+
+
+def _tramites_de(plazos):
+    tramites = Tramite.objects.select_related("aop", "tipo_documento", "categoria").in_bulk([p.id for p in plazos])
+    return [(tramites[p.id], p) for p in plazos if p.id in tramites]
+
+
+@login_required
+def alertas(request):
+    """Vencidos, por vencer, documento anual no presentado y datos por revisar (ambos roles)."""
+    usuario = request.user
+    _solo_licencias(usuario)
+    administra = alcance.administra_licencias(usuario)
+    secciones = [s for s in SECCIONES_ALERTA if s[0] != "revisar" or administra]
+    seccion = request.GET.get("seccion")
+    if seccion not in dict(secciones):
+        seccion = "vencidos"
+    vencidos, por_vencer = calculo.plazos()
+    anuales = calculo.anuales_pendientes()
+    calculo.guardar_contador(vencidos, por_vencer, anuales)
+    permitidas = tabla.columnas_permitidas(usuario)
+    columnas = [c for c in COLUMNAS_ALERTA if c in permitidas]
+    if request.GET.get("excel"):
+        return _excel_alertas(vencidos, por_vencer, anuales, columnas)
+
+    cantidades = {"vencidos": len(vencidos), "por_vencer": len(por_vencer), "anuales": len(anuales)}
+    if administra:
+        cantidades["revisar"] = calculo.por_revisar()
+    contexto = {"secciones": [(c, n, cantidades[c]) for c, n in secciones], "seccion": seccion,
+                "titulo_seccion": dict(secciones)[seccion], "filtros": request.GET,
+                "configuradas": Categoria.objects.filter(dias__isnull=False).exists(),
+                "aviso": ConfiguracionLicencias.actual().dias_aviso, "por_revisar": cantidades.get("revisar")}
+    if seccion in ("vencidos", "por_vencer"):
+        tecnico = request.GET.get("tecnico", "").strip() if "tecnico" in permitidas else ""
+        lista, anios = _filtrar_plazos(vencidos if seccion == "vencidos" else por_vencer,
+                                       tabla._entero(request.GET.get("anio")), tecnico)
+        pagina = Paginator(lista, POR_PAGINA_ALERTA).get_page(request.GET.get("pagina"))
+        ctx = tabla.Contexto()
+        contexto.update({
+            "pagina": pagina, "total": len(lista), "anios": anios, "puede_tecnico": "tecnico" in permitidas,
+            "encabezados": [tabla.TITULOS[c] for c in columnas],
+            "filas": [(t, p, [_mostrar(tabla.valor(t, c, ctx)) for c in columnas]) for t, p in _tramites_de(pagina.object_list)],
+            "sin_pagina": _parametros_sin(request, "pagina")})
+    elif seccion == "anuales":
+        contexto["anuales"] = anuales
+        contexto["anio"] = date.today().year
+    return render(request, "licencias/alertas.html", contexto)
+
+
+def _excel_alertas(vencidos, por_vencer, anuales, columnas):
+    libro = Workbook()
+    libro.remove(libro.active)
+    ctx = tabla.Contexto()
+    negrita, verde = Font(bold=True), PatternFill("solid", fgColor="D1E7DD")
+
+    def hoja_nueva(titulo, encabezados):
+        hoja = libro.create_sheet(titulo)
+        hoja.append(encabezados)
+        for celda in hoja[1]:
+            celda.font, celda.fill = negrita, verde
+        hoja.freeze_panes = "A2"
+        return hoja
+
+    for titulo, lista, dias in (("Vencidos", vencidos, "Días de atraso"), ("Por vencer", por_vencer, "Días que faltan")):
+        hoja = hoja_nueva(titulo, [tabla.TITULOS[c] for c in columnas] + ["Vence", dias])
+        for t, p in _tramites_de(lista):
+            hoja.append([tabla.valor(t, c, ctx) for c in columnas] + [p.vence, p.dias])
+    hoja = hoja_nueva("Anual no presentado", ["AOP", "Documento", "Última presentación", "Trámite"])
+    for a in anuales:
+        hoja.append([a.aop, a.tipo, a.ultima, a.tramite_id])
+    for hoja in libro.worksheets:
+        for columna in hoja.columns:
+            letra = columna[0].column_letter
+            hoja.column_dimensions[letra].width = 45 if columna[0].value == "AOP" else 15
+            for celda in columna[1:]:
+                if isinstance(celda.value, date):
+                    celda.number_format = "DD/MM/YYYY"
+    salida = io.BytesIO()
+    libro.save(salida)
+    respuesta = HttpResponse(salida.getvalue(), content_type=XLSX)
+    respuesta["Content-Disposition"] = f'attachment; filename="licencias-alertas-{date.today():%Y-%m-%d}.xlsx"'
+    return respuesta

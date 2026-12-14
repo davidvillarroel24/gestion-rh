@@ -1,0 +1,194 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Revisión de datos — Licencias{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:inicio' %}">← Licencias</a></p>
+<h1>Revisión de datos</h1>
+<p class="tenue">Lo que está escrito en los trámites y no coincide con la configuración. Al asignar un texto a un valor se corrigen
+  todos los trámites que lo tienen y queda recordado: lo que llegue después escrito igual (fila para pegar o importación) se
+  corrige solo. Cada cambio queda en el historial del trámite.</p>
+
+<nav class="pestanas-proyecto" aria-label="Campos a revisar">
+  {% for clave, nombre in secciones %}
+    <a href="?seccion={{ clave }}" {% if clave == seccion %}aria-current="page"{% endif %}>{{ nombre }}</a>
+  {% endfor %}
+</nav>
+
+<section class="tarjeta-seccion revision">
+  <h2>{{ titulo_seccion }}</h2>
+
+  {% if tipo == "lista" %}
+    {% if grupos %}
+      <p>{{ grupos|length }} textos distintos en {{ total }} trámites.
+        {% if not opciones %}<strong>Todavía no hay valores en la configuración:</strong> use «Agregar» en los textos correctos
+          (después se completan sus días en <a href="{% url 'licencias:configuracion' %}">Configuración</a>) y asigne a ellos las variantes.{% endif %}</p>
+      {% if coinciden %}
+        <form method="post" class="aviso-coinciden">{% csrf_token %}
+          <input type="hidden" name="seccion" value="{{ seccion }}"><input type="hidden" name="accion" value="coincidentes">
+          <span>{{ coinciden }} trámites tienen un texto que <strong>ya coincide</strong> con un valor de la configuración (se agregó después de cargarlos).</span>
+          <button class="boton" type="submit">Asignarlos</button>
+        </form>
+      {% endif %}
+      <div class="tabla-desplazable">
+      <table class="tabla tabla-revision">
+        <thead><tr><th>Escrito</th><th class="num">Trámites</th><th>Asignar a</th><th>O agregar como valor nuevo</th></tr></thead>
+        <tbody>
+        {% for g in grupos %}
+          <tr>
+            <td><strong>{{ g.muestra }}</strong>{% if g.variantes %}<br><small class="tenue">también: {{ g.variantes|join:" · " }}</small>{% endif %}</td>
+            <td class="num">{{ g.cantidad }}</td>
+            <td>
+              {% if g.coincide %}<span class="coincide">= {{ g.coincide }}</span>{% else %}
+              <form method="post" class="fila-accion">{% csrf_token %}
+                <input type="hidden" name="seccion" value="{{ seccion }}"><input type="hidden" name="clave" value="{{ g.clave }}">
+                <input type="hidden" name="muestra" value="{{ g.muestra }}"><input type="hidden" name="accion" value="asignar">
+                <select name="valor" {% if not opciones %}disabled{% endif %} aria-label="Valor para «{{ g.muestra }}»">
+                  <option value="">—</option>
+                  {% if g.sugerencias %}<optgroup label="Parecidos">{% for s in g.sugerencias %}<option value="{{ s.pk }}">{{ s }}</option>{% endfor %}</optgroup>{% endif %}
+                  <optgroup label="Todos">{% for o in opciones %}<option value="{{ o.pk }}">{{ o }}</option>{% endfor %}</optgroup>
+                </select>
+                <button class="boton secundario" type="submit" {% if not opciones %}disabled{% endif %}>Asignar</button>
+              </form>
+              {% endif %}
+            </td>
+            <td>
+              {% if not g.coincide %}
+              <form method="post" class="fila-accion">{% csrf_token %}
+                <input type="hidden" name="seccion" value="{{ seccion }}"><input type="hidden" name="clave" value="{{ g.clave }}">
+                <input type="hidden" name="accion" value="agregar">
+                <input type="text" name="nombre" value="{{ g.muestra }}" maxlength="120" aria-label="Nombre del valor nuevo">
+                <button class="boton secundario" type="submit">Agregar</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <p class="mensaje exito">No hay nada pendiente: todo lo escrito coincide con la configuración.</p>
+    {% endif %}
+
+  {% elif tipo == "municipio" %}
+    {% if grupos %}
+      <p>{{ grupos|length }} formas de escribir que no son un municipio de la lista, en {{ total }} trámites. Al asignarlas, el
+        municipio se agrega a la AOP de esos trámites.</p>
+      <div class="tabla-desplazable">
+      <table class="tabla tabla-revision">
+        <thead><tr><th>Escrito</th><th class="num">Trámites</th><th>Es el municipio</th></tr></thead>
+        <tbody>
+        {% for g in grupos %}
+          <tr>
+            <td><strong>{{ g.muestra }}</strong>{% if g.variantes %}<br><small class="tenue">también: {{ g.variantes|join:" · " }}</small>{% endif %}</td>
+            <td class="num">{{ g.cantidad }}</td>
+            <td>
+              <form method="post" class="fila-accion">{% csrf_token %}
+                <input type="hidden" name="seccion" value="municipio"><input type="hidden" name="clave" value="{{ g.clave }}">
+                <input type="hidden" name="muestra" value="{{ g.muestra }}"><input type="hidden" name="accion" value="asignar">
+                <select name="valor" aria-label="Municipio para «{{ g.muestra }}»">
+                  <option value="">—</option>
+                  {% if g.sugerencias %}<optgroup label="Parecidos">{% for s in g.sugerencias %}<option value="{{ s.pk }}">{{ s }}</option>{% endfor %}</optgroup>{% endif %}
+                  <optgroup label="Todos">{% for o in opciones %}<option value="{{ o.pk }}">{{ o }}</option>{% endfor %}</optgroup>
+                </select>
+                <button class="boton secundario" type="submit">Asignar</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <p class="mensaje exito">Todos los municipios escritos son de la lista.</p>
+    {% endif %}
+
+  {% elif tipo == "texto" %}
+    <p>{{ grupos|length }} nombres distintos en {{ total }} trámites; {{ a_revisar }} tienen variantes o se parecen a otro más usado
+      (van primero). Escriba cómo debe quedar y «Unificar»: todas sus formas pasan a escribirse así.</p>
+    <datalist id="nombres-{{ seccion }}">{% for g in grupos %}<option value="{{ g.muestra }}">{% endfor %}</datalist>
+    <div class="tabla-desplazable">
+    <table class="tabla tabla-revision">
+      <thead><tr><th>Escrito</th><th class="num">Trámites</th><th>Debe quedar</th></tr></thead>
+      <tbody>
+      {% for g in grupos %}
+        <tr>
+          <td><strong>{{ g.muestra }}</strong>{% if g.variantes %}<br><small class="tenue">también: {{ g.variantes|join:" · " }}</small>{% endif %}
+            {% if g.sugerencias %}<br><small class="parecido">¿Es {{ g.sugerencias|join:" o " }}?</small>{% endif %}</td>
+          <td class="num">{{ g.cantidad }}</td>
+          <td>
+            <form method="post" class="fila-accion">{% csrf_token %}
+              <input type="hidden" name="seccion" value="{{ seccion }}"><input type="hidden" name="clave" value="{{ g.clave }}">
+              <input type="hidden" name="muestra" value="{{ g.muestra }}"><input type="hidden" name="accion" value="unificar">
+              <input type="text" name="nombre" list="nombres-{{ seccion }}" value="{{ g.sugerencias.0|default:g.muestra }}" maxlength="100"
+                     aria-label="Cómo debe quedar «{{ g.muestra }}»">
+              <button class="boton secundario" type="submit">Unificar</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+  {% else %}
+    <h3>Categorías sin días</h3>
+    {% if controles.sin_dias %}
+      <p class="tenue">No generan alerta de vencimiento. Complete sus días en <a href="{% url 'licencias:configuracion' %}">Configuración</a>
+        (o márquelas como «final» si el trámite termina ahí).</p>
+      <ul>{% for c, n in controles.sin_dias %}<li>{{ c }} — {{ n }} trámites</li>{% endfor %}</ul>
+    {% else %}<p class="tenue">Ninguna.</p>{% endif %}
+
+    <h3>Números de folder repetidos</h3>
+    <p class="tenue">Mismo número en la misma pestaña y el mismo año: {{ controles.repetidos.grupos }} números, {{ controles.repetidos.tramites }} trámites.
+      {% if controles.repetidos.grupos > controles.repetidos.lista|length %}Se muestran los {{ controles.repetidos.lista|length }} más recientes.{% endif %}</p>
+    {% if controles.repetidos.lista %}
+    <ul class="lista-control">{% for r in controles.repetidos.lista %}
+      <li><strong>{{ r.numero }}</strong> · {{ r.pestana }} {{ r.anio|default:"(sin año)" }}:
+        {% for t in r.tramites %}<a href="{% url 'licencias:tramite' t.pk %}">#{{ t.pk }} {{ t.aop.nombre|truncatechars:40 }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</li>
+    {% endfor %}</ul>
+    {% endif %}
+
+    <h3>Fechas posteriores a hoy</h3>
+    <p class="tenue">{{ controles.futuras.total }} trámites con fecha de presentación o de resultado en el futuro.</p>
+    {% if controles.futuras.lista %}
+    <ul class="lista-control">{% for t in controles.futuras.lista %}
+      <li><a href="{% url 'licencias:tramite' t.pk %}">#{{ t.pk }} {{ t.aop.nombre|truncatechars:50 }}</a> — presentación {{ t.fecha_presentacion|date:"d/m/Y"|default:"—" }}, resultado {{ t.fecha_resultado|date:"d/m/Y"|default:"—" }}</li>
+    {% endfor %}</ul>
+    {% endif %}
+
+    <h3>Mes de ingreso distinto al de la fecha</h3>
+    <p class="tenue">{{ controles.mes_distinto.total }} trámites cuyo «Mes de ingreso» escrito no coincide con el mes de la fecha de presentación
+      (puede ser la fecha o el mes el que está mal).</p>
+    {% if controles.mes_distinto.lista %}
+    <ul class="lista-control">{% for t, mes in controles.mes_distinto.lista %}
+      <li><a href="{% url 'licencias:tramite' t.pk %}">#{{ t.pk }} {{ t.aop.nombre|truncatechars:50 }}</a> — fecha {{ t.fecha_presentacion|date:"d/m/Y" }}, mes escrito {{ mes }}</li>
+    {% endfor %}</ul>
+    {% endif %}
+  {% endif %}
+</section>
+
+<style>
+  .tabla-revision { font-size: 0.88rem; }
+  .tabla-revision td { vertical-align: top; }
+  .tabla-revision .num { text-align: right; white-space: nowrap; }
+  .fila-accion { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .fila-accion select, .fila-accion input[type=text] { padding: 4px 6px; border: 1px solid #cbd2d9; border-radius: 4px; font: inherit; max-width: 240px; }
+  .fila-accion .boton { margin: 0; padding: 4px 10px; font-size: 0.85rem; }
+  .aviso-coinciden { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin: 8px 0 12px;
+    background: #d1e7dd; border-radius: 6px; }
+  .aviso-coinciden .boton { margin: 0; }
+  .coincide { color: #0f5132; }
+  .parecido { color: #8a5a00; }
+  .lista-control { font-size: 0.88rem; line-height: 1.6; }
+  .revision h3 { margin-top: 18px; }
+</style>
+{% endblock %}

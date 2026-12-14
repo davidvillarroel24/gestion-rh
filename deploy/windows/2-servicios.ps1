@@ -12,7 +12,7 @@
     - Restringe permisos de C:\GestionRH (los usuarios comunes de la PC no pueden leer ni cambiar
       el código, la configuración ni los respaldos).
     - Firewall: el 443 queda abierto solo para las redes indicadas.
-    - Desactiva la suspensión y programa un respaldo diario.
+    - Desactiva la suspensión y programa el respaldo diario (Register-TareaRespaldo, en comun.ps1).
 
     Se puede volver a correr (por ejemplo, para cambiar las redes o el certificado).
 
@@ -36,8 +36,7 @@ param(
     # Certificado y clave (PEM) emitidos por la CA interna. Sin ellos se usa el certificado propio de Caddy.
     [string]$Certificado,
     [string]$Clave,
-    # Hora del respaldo diario (cuando la PC suele estar encendida) y carpeta de red opcional para una copia.
-    [string]$HoraRespaldo = '12:30',
+    # Carpeta de red opcional para una copia de cada respaldo.
     [string]$CarpetaRed
 )
 
@@ -182,14 +181,8 @@ Write-Paso 'Energía: sin suspensión ni hibernación con corriente'
 Invoke-Programa powercfg.exe @('/change', 'standby-timeout-ac', '0')
 Invoke-Programa powercfg.exe @('/change', 'hibernate-timeout-ac', '0')
 
-Write-Paso "Respaldo diario a las $HoraRespaldo"
-$argsResp = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $App 'deploy\windows\respaldar.ps1')`""
-if ($CarpetaRed) { $argsResp += " -CarpetaRed `"$CarpetaRed`"" }
-$accion = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argsResp
-$disparo = New-ScheduledTaskTrigger -Daily -At $HoraRespaldo
-$ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
-Register-ScheduledTask -TaskName 'GestionRH-respaldo' -Action $accion -Trigger $disparo -Settings $ajustes `
-    -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Write-Paso 'Respaldo diario (la primera hora en que la PC esté encendida)'
+Register-TareaRespaldo -CarpetaRed $CarpetaRed
 if ($CarpetaRed) { Write-Host "    La carpeta de red debe dar escritura a la cuenta de equipo $env:COMPUTERNAME$ (la tarea corre como SYSTEM)." }
 
 Write-Paso 'Arrancando'

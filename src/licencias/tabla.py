@@ -11,6 +11,7 @@ from django.db.models import F, Q
 from core import alcance
 
 from .models import COLUMNAS, ConfiguracionLicencias, Feriado, PreferenciaColumnas, Tramite
+from .alertas import superados
 from .plazos import vencimiento
 
 PESTANAS = [("tramites", "Trámites (IRAP)"), ("consultas", "Consultas de categoría"), ("papelera", "Papelera")]
@@ -122,11 +123,17 @@ class Contexto:
         self.feriados = set(Feriado.objects.values_list("fecha", flat=True))
         self.aviso = ConfiguracionLicencias.actual().dias_aviso
         self.hoy = date.today()
+        self.superados = set()
+
+    def marcar_superados(self, tramites):
+        """Los que tienen un trámite posterior de la misma AOP y tipo no alertan (ver alertas.superados)."""
+        self.superados |= superados({"id": t.id, "aop_id": t.aop_id, "tipo_documento_id": t.tipo_documento_id,
+                                     "fecha_presentacion": t.fecha_presentacion} for t in tramites)
 
     def estado_vencimiento(self, tramite):
-        """(fecha, "vencido" | "por_vencer" | "") — los trámites en categoría final no vencen."""
+        """(fecha, "vencido" | "por_vencer" | "") — los trámites en categoría final o superados no vencen."""
         fecha = vencimiento(tramite, self.feriados)
-        if fecha is None or (tramite.categoria and tramite.categoria.es_final):
+        if fecha is None or (tramite.categoria and tramite.categoria.es_final) or tramite.id in self.superados:
             return fecha, ""
         if fecha < self.hoy:
             return fecha, "vencido"
@@ -179,6 +186,8 @@ def _original(tramite, clave):
 
 
 def filas(tramites, columnas, ctx):
+    tramites = list(tramites)
+    ctx.marcar_superados(tramites)
     for t in tramites:
         _, estado = ctx.estado_vencimiento(t)
         yield t, estado, [valor(t, c, ctx) for c in columnas]

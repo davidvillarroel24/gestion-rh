@@ -1,0 +1,107 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Alertas — Licencias{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:inicio' %}">← Licencias</a></p>
+<div class="cabecera-licencias">
+  <h1>Alertas</h1>
+  <div class="acciones-licencias">
+    <a class="boton secundario" href="?excel=1" title="Vencidos, por vencer y documento anual no presentado">Descargar Excel</a>
+  </div>
+</div>
+{% if not configuradas %}
+  <p class="mensaje aviso">Ninguna categoría tiene <strong>días</strong> configurados, así que todavía no hay vencidos ni por vencer.
+    {% if administra_licencias %}Complételos en <a href="{% url 'licencias:configuracion' %}">Configuración</a>
+    (primero, en <a href="{% url 'licencias:revision' %}">Revisión de datos</a>, asigne lo escrito en la planilla a sus categorías).{% else %}Los configura el Administrador de licencias.{% endif %}</p>
+{% endif %}
+
+<nav class="pestanas-proyecto" aria-label="Alertas">
+  {% for clave, nombre, cantidad in secciones %}
+    <a href="?seccion={{ clave }}" {% if clave == seccion %}aria-current="page"{% endif %}>{{ nombre }} <span class="cuenta">{{ cantidad }}</span></a>
+  {% endfor %}
+</nav>
+
+<section class="tarjeta-seccion">
+  {% if seccion == "vencidos" or seccion == "por_vencer" %}
+    <p class="tenue">{% if seccion == "vencidos" %}Pasó la fecha de inicio más los días de su categoría (desde la presentación o el resultado, según la
+      categoría).{% else %}Vencen en los próximos {{ aviso }} días.{% endif %} No cuentan las categorías finales ni los trámites a los que
+      siguió otro de la misma AOP y tipo de documento (p. ej. un observado que ya reingresó).</p>
+    <form method="get" class="filtros-licencias" id="filtros-alertas">
+      <input type="hidden" name="seccion" value="{{ seccion }}">
+      <label>Año de presentación<select name="anio"><option value="">Todos</option>
+        {% for a in anios %}<option value="{{ a }}" {% if filtros.anio == a|stringformat:"s" %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+      {% if puede_tecnico %}<label>Técnico<input name="tecnico" value="{{ filtros.tecnico }}"></label>{% endif %}
+      <div class="botones-filtros">
+        <button class="boton" type="submit">Filtrar</button>
+        <a class="boton secundario" href="?seccion={{ seccion }}">Limpiar</a>
+      </div>
+    </form>
+    <div class="barra-tabla">
+      <span><strong>{{ total }}</strong> trámite{{ total|pluralize }}{% if pagina.paginator.num_pages > 1 %} · página {{ pagina.number }} de {{ pagina.paginator.num_pages }}{% endif %}</span>
+    </div>
+    <div class="tabla-desplazable">
+    <table class="tabla tabla-licencias">
+      <thead><tr>{% for titulo in encabezados %}<th>{{ titulo }}</th>{% endfor %}<th>Vence</th>
+        <th class="num">{% if seccion == "vencidos" %}Días de atraso{% else %}Faltan (días){% endif %}</th></tr></thead>
+      <tbody>
+        {% for t, plazo, valores in filas %}
+          <tr class="{% if seccion == 'vencidos' %}vencido{% else %}por_vencer{% endif %}" data-href="{% url 'licencias:tramite' t.pk %}" title="Abrir el trámite">
+            {% for v in valores %}<td>{% if forloop.first %}<a href="{% url 'licencias:tramite' t.pk %}">{{ v }}</a>{% else %}{{ v }}{% endif %}</td>{% endfor %}
+            <td>{{ plazo.vence|date:"d/m/Y" }}</td><td class="num">{{ plazo.dias }}</td></tr>
+        {% empty %}
+          <tr><td colspan="{{ encabezados|length|add:2 }}" class="tenue">No hay trámites {% if seccion == "vencidos" %}vencidos{% else %}por vencer{% endif %}.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if pagina.paginator.num_pages > 1 %}
+    <nav class="paginacion" aria-label="Páginas">
+      {% if pagina.has_previous %}<a href="?{{ sin_pagina }}&pagina=1">« Primera</a>
+        <a href="?{{ sin_pagina }}&pagina={{ pagina.previous_page_number }}">‹ Anterior</a>{% endif %}
+      <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+      {% if pagina.has_next %}<a href="?{{ sin_pagina }}&pagina={{ pagina.next_page_number }}">Siguiente ›</a>
+        <a href="?{{ sin_pagina }}&pagina={{ pagina.paginator.num_pages }}">Última »</a>{% endif %}
+    </nav>
+    {% endif %}
+
+  {% elif seccion == "anuales" %}
+    <p class="tenue">AOP que presentaron un documento anual (tipos con periodicidad «Anual» en Configuración, p. ej. IMA) en
+      {{ anio|add:"-1" }} y todavía no en {{ anio }}.</p>
+    <div class="tabla-desplazable">
+    <table class="tabla tabla-licencias">
+      <thead><tr><th>AOP</th><th>Documento</th><th>Última presentación</th><th>Último trámite</th></tr></thead>
+      <tbody>
+        {% for a in anuales %}
+          <tr><td><a href="{% url 'licencias:aop' a.aop_id %}">{{ a.aop }}</a></td><td>{{ a.tipo }}</td>
+            <td>{{ a.ultima|date:"d/m/Y" }}</td><td><a href="{% url 'licencias:tramite' a.tramite_id %}">#{{ a.tramite_id }}</a></td></tr>
+        {% empty %}
+          <tr><td colspan="4" class="tenue">No hay documentos anuales pendientes.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+  {% else %}
+    <p><strong>{{ por_revisar }}</strong> trámites tienen una categoría, tipo de documento o tipo de ingreso escrito de una forma que no
+      está en la configuración. Esos trámites no generan alertas hasta que se asigne su valor.</p>
+    <p><a class="boton" href="{% url 'licencias:revision' %}">Ir a Revisión de datos</a></p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll("#filtros-alertas select").forEach((s) => s.addEventListener("change", () => s.form.submit()));
+  document.querySelectorAll(".tabla-licencias tr[data-href]").forEach((fila) => fila.addEventListener("click", (e) => {
+    if (!e.target.closest("a")) window.location = fila.dataset.href;
+  }));
+</script>
+{% endblock %}

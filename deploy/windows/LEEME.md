@@ -16,7 +16,7 @@ navegador ──HTTPS 443──> GestionRH-caddy ──> GestionRH-web (waitress
 | `GestionRH-web` | Servicio: Django con waitress, solo escucha en 127.0.0.1. |
 | `GestionRH-caddy` | Servicio: HTTPS en el 443 hacia el anterior. |
 | `C:\GestionRH\logs` | `web.log`, `caddy.log` (incluye cada visita), `respaldos.log`. |
-| `C:\GestionRH\respaldos` | Respaldo diario (base + documentos), 14 días. |
+| `C:\GestionRH\respaldos` | Respaldo diario (base + documentos), 14 días. La tarea revisa cada hora y respalda la primera vez del día que encuentra la PC encendida. |
 
 Cada servicio corre con su propia cuenta virtual (`NT SERVICE\...`), sin privilegios de
 administrador. Los usuarios comunes de la PC no pueden leer ni cambiar `C:\GestionRH`.

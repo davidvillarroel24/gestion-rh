@@ -256,7 +256,7 @@ class Contexto:
         n = normalizar(texto)
         eq = self.equivalencias.get(("municipio", n))
         if eq and eq.valor_id:
-            return Municipio.objects.filter(pk=eq.valor_id).first()
+            return next((m for m in self.municipios.values() if m.pk == eq.valor_id), None)
         return self.municipios.get(n) or self.por_provincia.get(n)
 
     def de_lista(self, campo, texto):
@@ -296,6 +296,11 @@ class Fila:
         return {"fila": self.numero, "errores": self.errores, "avisos": self.avisos, "sugerencias": self.sugerencias,
                 "aop": ({"id": self.aop.pk, "nombre": self.aop.nombre} if self.aop else None),
                 "parecidas": [{"id": a.pk, "nombre": a.nombre} for a in self.parecidas]}
+
+
+def partes_municipios(texto):
+    """«Sacaba y Colomi», «Sacaba, Colomi», «Sacaba / Colomi» → ["Sacaba", "Colomi"]."""
+    return [p.strip() for p in re.split(r"\s*(?:,|;|/|\by\b|\be\b)\s*", _una_linea(texto), flags=re.I) if p.strip()]
 
 
 def _parece_fecha(valor):
@@ -351,9 +356,8 @@ def convertir_fila(numero, crudo, destino, ctx, aop_elegida=None, lote=False):
 
     # Municipios: varios separados por coma, «y», «/» o «;».
     if texto.get("municipios"):
-        partes = [p for p in re.split(r"\s*(?:,|;|/|\by\b|\be\b)\s*", texto["municipios"], flags=re.I) if p.strip()]
         encontrados, faltan = [], []
-        for p in partes:
+        for p in partes_municipios(texto["municipios"]):
             m = ctx.municipio(p)
             (encontrados if m else faltan).append(m or p)
         d["municipios"] = encontrados

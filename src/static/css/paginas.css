@@ -9,6 +9,8 @@
 
 .barra-superior a { color: #fff; text-decoration: none; }
 .barra-superior nav { display: flex; gap: 16px; flex: 1; }
+.barra-superior .insignia { display: inline-block; min-width: 1.4em; padding: 0 5px; margin-left: 2px; font-size: 0.75rem; font-weight: 600;
+  line-height: 1.4em; text-align: center; color: #fff; background: #c0392b; border-radius: 0.7em; }
 .barra-superior .usuario { display: flex; align-items: center; gap: 12px; }
 .barra-superior .usuario a { opacity: 0.9; }
 .barra-superior .usuario a:hover { opacity: 1; text-decoration: underline; }

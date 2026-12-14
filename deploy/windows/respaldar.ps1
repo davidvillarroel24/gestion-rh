@@ -7,19 +7,26 @@
       gestionrh_AAAAMMDD_HHMM.dump   (pg_dump, formato custom: se restaura con pg_restore)
       media_AAAAMMDD_HHMM.zip
     Borra los de más de -Dias días y, si se indica, copia los nuevos a una carpeta de red.
-    Lo ejecuta la tarea programada «GestionRH-respaldo» (2-servicios.ps1) y actualizar.ps1
-    antes de cada actualización. También se puede correr a mano.
+    Lo ejecuta la tarea programada «GestionRH-respaldo» (2-servicios.ps1) cada hora con
+    -UnoPorDia: respalda la primera vez que encuentra la PC encendida en el día y las demás
+    veces no hace nada (la PC no siempre está encendida a una hora fija). También lo ejecuta
+    actualizar.ps1 antes de cada actualización, y se puede correr a mano.
 
     Restaurar (con el servicio GestionRH-web detenido), ver LEEME.md.
 #>
 param(
     [string]$CarpetaRed,
     [int]$Dias = 14,
-    [string]$Etiqueta = ''
+    [string]$Etiqueta = '',
+    # Salir sin hacer nada si ya hay un respaldo de la base de hoy.
+    [switch]$UnoPorDia
 )
 
 . "$PSScriptRoot\comun.ps1"
 New-Item -ItemType Directory -Force $Respaldos, $Logs | Out-Null
+if ($UnoPorDia -and (Get-ChildItem $Respaldos -Filter "gestionrh_$(Get-Date -Format 'yyyyMMdd')_*.dump" -ErrorAction SilentlyContinue)) {
+    exit 0
+}
 $registro = Join-Path $Logs 'respaldos.log'
 function Write-Registro([string]$t) {
     $linea = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $t"

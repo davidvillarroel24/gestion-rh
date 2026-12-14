@@ -12,7 +12,8 @@
     <a href="{% url 'reportes:pagina' %}">Reportes</a>
     <a href="{% url 'importador:inicio' %}">Importaciones</a>
     {% endif %}
-    {% if ve_licencias %}<a href="{% url 'licencias:inicio' %}">Licencias</a>{% endif %}
+    {% if ve_licencias %}<a href="{% url 'licencias:inicio' %}">Licencias</a>
+    {% with a=alertas_licencias %}<a href="{% url 'licencias:alertas' %}" title="{{ a.vencidos }} vencidos · {{ a.por_vencer }} por vencer · {{ a.anuales }} documentos anuales no presentados">Alertas{% if a.total %} <span class="insignia">{{ a.total }}</span>{% endif %}</a>{% endwith %}{% endif %}
     {% if administra_licencias %}<a href="{% url 'licencias:configuracion' %}">{% if ve_proyectos %}Config. licencias{% else %}Configuración{% endif %}</a>{% endif %}
     {% if es_administrador or administra_licencias %}<a href="{% url 'core:usuarios' %}">Usuarios</a>{% endif %}
   </nav>

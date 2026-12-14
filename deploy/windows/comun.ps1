@@ -116,6 +116,21 @@ function Invoke-Manage([string[]]$Argumentos) {
     try { Invoke-Programa $Py (@('manage.py') + $Argumentos) } finally { Pop-Location }
 }
 
+# Tarea «GestionRH-respaldo»: corre cada hora (como SYSTEM) y respaldar.ps1 -UnoPorDia solo
+# respalda la primera vez del día. La PC no siempre está encendida a una hora fija, y «Apagar»
+# en Windows 11 hiberna (inicio rápido): una tarea diaria a hora fija se pierde esos días.
+function Register-TareaRespaldo([string]$CarpetaRed) {
+    $script = Join-Path $App 'deploy\windows\respaldar.ps1'
+    $argumentos = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -UnoPorDia"
+    if ($CarpetaRed) { $argumentos += " -CarpetaRed `"$CarpetaRed`"" }
+    $accion  = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argumentos
+    $disparo = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddHours(7) -RepetitionInterval (New-TimeSpan -Hours 1)
+    $ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2) `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName 'GestionRH-respaldo' -Action $accion -Trigger $disparo -Settings $ajustes `
+        -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+}
+
 # Arma el Caddyfile: HTTPS en el puerto indicado hacia waitress en 127.0.0.1.
 function New-Caddyfile {
     param(
