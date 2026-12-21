@@ -12,7 +12,10 @@ trámites en circulación del área de Fiscalización. No se generan licencias.
 """
 
 
+from uuid import uuid4
+
 from django.conf import settings
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import models
 from simple_history.models import HistoricalRecords
@@ -233,3 +236,104 @@ class PreferenciaColumnas(models.Model):
     class Meta:
         verbose_name = "columnas elegidas"
         verbose_name_plural = "columnas elegidas"
+
+
+class PerfilIntercambioLicencias(models.Model):
+    """Columnas que un rol puede recibir o modificar en una sede y operación.
+
+    Sin un perfil explícito, el intercambio queda denegado. Las columnas visibles
+    en la tabla de oficina (`ConfiguracionLicencias`) no autorizan por sí solas
+    la descarga o edición desde la PWA.
+    """
+
+    SEDES = [
+        ("PLANTA-BAJA", "Planta baja"),
+        ("PISO-4", "Piso 4"),
+        ("PISO-3", "Piso 3"),
+    ]
+    OPERACIONES = [
+        ("CONSULTAR", "Consultar trámites"),
+        ("CREAR", "Crear trámite"),
+        ("SEGUIMIENTO", "Actualizar seguimiento"),
+    ]
+
+    rol = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="perfiles_intercambio_licencias")
+    sede = models.CharField(max_length=20, choices=SEDES)
+    operacion = models.CharField(max_length=20, choices=OPERACIONES)
+    columnas_lectura = models.JSONField(default=list, help_text="Campos cuyos valores se pueden entregar al dispositivo.")
+    columnas_escritura = models.JSONField(default=list, help_text="Campos que esta operación puede crear o modificar.")
+    activa = models.BooleanField(default=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = "perfil de intercambio de licencias"
+        verbose_name_plural = "perfiles de intercambio de licencias"
+        constraints = [models.UniqueConstraint(fields=["rol", "sede", "operacion"],
+                                               name="licencias_perfil_intercambio_unico")]
+        ordering = ["sede", "operacion", "rol__name"]
+
+    def __str__(self):
+        return f"{self.rol} · {self.get_sede_display()} · {self.get_operacion_display()}"
+
+    def clean(self):
+        super().clean()
+        validas = {campo for campo, _ in COLUMNAS}
+        escribibles = {"numero", "numero_asignado", "fecha_presentacion", "aop", "municipios",
+                       "tipo_documento", "gestion_documento", "representante", "consultor", "telefono",
+                       "correo", "tipo_ingreso", "tecnico", "legal", "categoria", "fecha_resultado",
+                       "entregado", "fecha_recepcion", "nro_recepcion", "observaciones", "proyecto"}
+        lectura = set(self.columnas_lectura or [])
+        escritura = set(self.columnas_escritura or [])
+        errores = {}
+        if lectura - validas:
+            errores["columnas_lectura"] = "Hay columnas que no existen en la tabla de Licencias."
+        if escritura - escribibles:
+            errores["columnas_escritura"] = "La operación intenta modificar columnas calculadas o de sistema."
+        if escritura - lectura:
+            errores["columnas_escritura"] = "Toda columna editable también debe estar autorizada para lectura."
+        if errores:
+            raise ValidationError(errores)
+
+
+class ReferenciaTramiteIntercambio(models.Model):
+    """Relaciona el trámite local con su ID en otra instalación.
+
+    Piso 4 guarda aquí el ID original de Planta baja al importar un trámite,
+    para dirigir el paquete de seguimiento de vuelta al registro correcto.
+    """
+
+    tramite = models.ForeignKey(Tramite, on_delete=models.CASCADE, related_name="referencias_intercambio")
+    instancia_externa = models.UUIDField()
+    sede_externa = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.SEDES)
+    id_externo = models.PositiveBigIntegerField()
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "referencia externa de trámite"
+        verbose_name_plural = "referencias externas de trámites"
+        constraints = [models.UniqueConstraint(fields=["instancia_externa", "id_externo"],
+                                               name="licencias_referencia_externa_unica")]
+
+    def __str__(self):
+        return f"{self.sede_externa}:{self.id_externo} → {self.tramite_id}"
+
+
+class PaqueteIntercambioRecibido(models.Model):
+    """Marca paquetes procesados y conserva el resultado de auditoría."""
+
+    paquete_id = models.UUIDField(unique=True)
+    instancia_origen = models.UUIDField()
+    sede_origen = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.SEDES)
+    operacion = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.OPERACIONES)
+    importado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="paquetes_licencias")
+    recibido_en = models.DateTimeField(auto_now_add=True)
+    resultado = models.JSONField(default=dict)
+
+    class Meta:
+        verbose_name = "paquete de Licencias recibido"
+        verbose_name_plural = "paquetes de Licencias recibidos"
+        ordering = ["-recibido_en"]
+
+    def __str__(self):
+        return f"{self.paquete_id} · {self.get_sede_origen_display()} · {self.get_operacion_display()}"

@@ -945,6 +945,8 @@ Se hace en etapas cortas; cada una se prueba en local y se sube al VPS ya probad
 - Ya hecho fuera de esta fase (2026-11-04): gestión de usuarios para el Administrador en `/usuarios/`, que reemplaza la vista de usuarios de «Gestión licencias».
 - **Aceptación de la fase**: registrar un AOP vinculado a un proyecto, seguir su trámite hasta su categoría final, ver la alerta cuando pasa los días configurados y verlo en el panel del proyecto; un funcionario de licencias entra directo a su tabla sin mapa.
 
+**Nueva línea acordada (2026-12-21): PWA de Licencias.** La web Django actual se conserva para oficina; se añadirá una PWA móvil y API solo para Licencias. El MVP intercambia trámites entre Planta baja y Piso 4 con paquetes cifrados y destinos configurados mediante QR; Piso 3 se incorpora después. El plan y el avance del paso 1 están en [`docs/plan_mvp_pwa_licencias.md`](plan_mvp_pwa_licencias.md). La matriz exacta de campos autorizados por sede y operación queda por acordar antes de habilitar escrituras en la API.
+
 ### ⭐ Línea de trabajo especial — Salida cartográfica y reportes de mapa (iniciada 2026-12-03)
 Pedido del área: que el mapa sirva **como reporte** (imagen para informes, con su leyenda y estadísticas), no solo para consultar. Es una línea propia que se sigue ampliando.
 

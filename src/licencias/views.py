@@ -4,6 +4,7 @@ import io
 from datetime import date
 
 from django import forms
+from django.contrib.auth.models import Group
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -24,7 +25,8 @@ from core import alcance
 from territorio.models import Municipio
 
 from . import alertas as calculo, carga, revision, tabla
-from .models import COLUMNAS, Categoria, ConfiguracionLicencias, Feriado, TipoDocumentoAmbiental, TipoIngreso, Tramite
+from .models import (COLUMNAS, Categoria, ConfiguracionLicencias, Feriado, PerfilIntercambioLicencias,
+                     TipoDocumentoAmbiental, TipoIngreso, Tramite)
 
 POR_PAGINA = 50
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -227,7 +229,8 @@ LISTAS = {
     "tipos_ingreso": ("Tipos de ingreso", TipoIngreso, ["nombre", "activo"], ""),
     "feriados": ("Feriados", Feriado, ["fecha", "nombre"], "Solo para las categorías que cuentan días hábiles."),
 }
-SECCIONES = [(k, v[0]) for k, v in LISTAS.items()] + [("general", "General y columnas")]
+SECCIONES = [(k, v[0]) for k, v in LISTAS.items()] + [
+    ("general", "General y columnas"), ("intercambio", "Permisos de intercambio PWA")]
 
 
 class GeneralForm(forms.ModelForm):
@@ -238,6 +241,34 @@ class GeneralForm(forms.ModelForm):
     class Meta:
         model = ConfiguracionLicencias
         fields = ["dias_aviso", "columnas_funcionario"]
+
+
+class PerfilIntercambioForm(forms.ModelForm):
+    columnas_lectura = forms.MultipleChoiceField(
+        label="Columnas que puede recibir y ver", choices=COLUMNAS, required=False,
+        widget=forms.CheckboxSelectMultiple)
+    columnas_escritura = forms.MultipleChoiceField(
+        label="Columnas que puede crear o modificar", choices=[c for c in COLUMNAS if c[0] not in
+                                                                {"id", "mes", "anio", "vencimiento", "registrado_por"}],
+        required=False, widget=forms.CheckboxSelectMultiple)
+
+    class Meta:
+        model = PerfilIntercambioLicencias
+        fields = ["rol", "sede", "operacion", "columnas_lectura", "columnas_escritura", "activa"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from core.roles import ADMIN_LICENCIAS, FUNCIONARIO_LICENCIAS
+
+        self.fields["rol"].queryset = Group.objects.filter(name__in=(FUNCIONARIO_LICENCIAS, ADMIN_LICENCIAS)).order_by("name")
+
+    def clean(self):
+        datos = super().clean()
+        lectura = set(datos.get("columnas_lectura") or [])
+        escritura = set(datos.get("columnas_escritura") or [])
+        if escritura - lectura:
+            self.add_error("columnas_escritura", "Toda columna editable también debe estar autorizada para lectura.")
+        return datos
 
 
 @login_required
@@ -257,6 +288,18 @@ def configuracion(request):
             messages.success(request, "Configuración guardada.")
             return redirect(volver)
         contexto["form"] = form
+    elif seccion == "intercambio":
+        clase = modelformset_factory(PerfilIntercambioLicencias, form=PerfilIntercambioForm, extra=1, can_delete=True)
+        formset = clase(datos, queryset=PerfilIntercambioLicencias.objects.all(), prefix="intercambio")
+        if datos is not None and formset.is_valid():
+            with transaction.atomic():
+                formset.save()
+            messages.success(request, "Permisos de intercambio guardados. Sin perfil activo, la operación queda denegada.")
+            return redirect(volver)
+        contexto.update(formset=formset,
+                        ayuda="Cada fila autoriza un rol, una sede y una operación. La API entregará solo las columnas "
+                              "de lectura y rechazará cambios fuera de las columnas de escritura. No se habilitan "
+                              "operaciones automáticamente: cree y active los perfiles que correspondan.")
     else:
         titulo, modelo, campos, ayuda = LISTAS[seccion]
         clase = modelformset_factory(modelo, fields=campos, extra=1, can_delete=True, formfield_callback=_fecha)
