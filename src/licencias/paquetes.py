@@ -1,19 +1,19 @@
-"""Contrato versionado para el intercambio de trámites de Licencias.
+"""Contrato de eventos bidireccionales para el intercambio de Licencias.
 
-Este módulo define y valida el documento lógico que luego se cifra para el
-destino. Nunca recibe ni devuelve bytes cifrados; el cifrado se integra en la
-capa API/PWA y no cambia el contrato de datos.
+Los PK enteros de Django son locales. Cada evento identifica el trámite por su
+UUID global y expresa el cambio como estado anterior/nuevo, de modo que pueda
+viajar en cualquier sentido sin sobrescribir una edición concurrente.
 """
 
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from .models import COLUMNAS, PerfilIntercambioLicencias
+from .models import COLUMNAS, COLUMNAS_ESCRITURA, PerfilIntercambioLicencias
 
 FORMATO = "sdmayrh.licencias"
-VERSION = 1
+VERSION = 2
 SEDES = {clave for clave, _ in PerfilIntercambioLicencias.SEDES}
-OPERACIONES = {clave for clave, _ in PerfilIntercambioLicencias.OPERACIONES}
+ACCIONES = {"CREADO": "CREAR", "EDITADO": "EDITAR"}
 COLUMNAS_ESQUEMA = [clave for clave, _ in COLUMNAS]
 
 
@@ -28,62 +28,95 @@ def _uuid(valor, nombre):
         raise PaqueteInvalido(f"{nombre} debe ser un UUID válido.") from error
 
 
-def _referencia_origen(valor, nombre):
-    """Referencia estable dentro de su instalación: instalación + tipo + PK local."""
-    if not isinstance(valor, dict):
-        raise PaqueteInvalido(f"{nombre} debe identificar una fila de origen.")
-    instancia_id = _uuid(valor.get("instancia_id"), f"{nombre}.instancia_id")
-    entidad = valor.get("entidad")
-    if entidad != "tramite":
-        raise PaqueteInvalido(f"{nombre}.entidad no es válida.")
-    id_local = valor.get("id_local")
-    if not isinstance(id_local, int) or isinstance(id_local, bool) or id_local < 1:
-        raise PaqueteInvalido(f"{nombre}.id_local debe ser un entero positivo.")
-    return instancia_id, entidad, id_local
+def _fecha_hora(valor, nombre):
+    if not isinstance(valor, str):
+        raise PaqueteInvalido(f"{nombre} debe ser una fecha y hora ISO 8601.")
+    try:
+        resultado = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise PaqueteInvalido(f"{nombre} debe ser una fecha y hora ISO 8601.") from error
+    if resultado.tzinfo is None:
+        raise PaqueteInvalido(f"{nombre} debe incluir zona horaria.")
+    return resultado.astimezone(timezone.utc).isoformat()
 
 
-def crear_paquete(*, instancia_origen, sede_origen, instancia_destino, sede_destino, operacion,
-                  columnas_lectura, registros):
-    """Construye el sobre estable; cada registro usa solo sus campos autorizados."""
+def _campos(valor, nombre):
+    if not isinstance(valor, dict) or not all(isinstance(k, str) for k in valor):
+        raise PaqueteInvalido(f"{nombre} debe ser un objeto de campos.")
+    desconocidas = set(valor) - set(COLUMNAS_ESQUEMA)
+    if desconocidas:
+        raise PaqueteInvalido(f"{nombre} contiene columnas desconocidas: {', '.join(sorted(desconocidas))}.")
+    return valor
+
+
+def crear_paquete(*, instancia_origen, sede_origen, instancia_destino, sede_destino,
+                  permisos_por_accion, eventos):
+    """Crea un paquete con eventos `CREADO`/`EDITADO`, filtrando por política local."""
     if sede_origen not in SEDES or sede_destino not in SEDES:
         raise PaqueteInvalido("La sede de origen o destino no es válida.")
     if sede_origen == sede_destino:
         raise PaqueteInvalido("El origen y el destino deben ser instalaciones distintas.")
-    if operacion not in OPERACIONES:
-        raise PaqueteInvalido("La operación no es válida.")
-    if not isinstance(registros, list):
-        raise PaqueteInvalido("Los registros deben enviarse como una lista.")
-    columnas_permitidas = set(columnas_lectura)
-    if columnas_permitidas - set(COLUMNAS_ESQUEMA):
-        raise PaqueteInvalido("El perfil contiene columnas que no existen en el esquema.")
-
     origen_id = _uuid(instancia_origen, "instancia_origen")
     destino_id = _uuid(instancia_destino, "instancia_destino")
     if origen_id == destino_id:
         raise PaqueteInvalido("El origen y el destino deben ser instalaciones distintas.")
-    instancia_referencia = destino_id if operacion == "SEGUIMIENTO" else origen_id
-    registros_seguros = []
-    campos_incluidos = set()
-    referencias_vistas = set()
-    for indice, registro in enumerate(registros, start=1):
-        if not isinstance(registro, dict) or not isinstance(registro.get("campos"), dict):
-            raise PaqueteInvalido(f"El registro {indice} no tiene un objeto de campos válido.")
-        referencia = _referencia_origen(registro.get("referencia_origen"),
-                                        f"registros[{indice}].referencia_origen")
-        if referencia[0] != instancia_referencia:
-            raise PaqueteInvalido(f"La referencia del registro {indice} no corresponde a la instalación del trámite.")
-        if referencia in referencias_vistas:
-            raise PaqueteInvalido(f"La referencia de origen se repite en el registro {indice}.")
-        referencias_vistas.add(referencia)
-        desconocidas = set(registro["campos"]) - set(COLUMNAS_ESQUEMA)
-        if desconocidas:
-            raise PaqueteInvalido(f"El registro {indice} contiene columnas desconocidas.")
-        campos_seguros = {campo: valor for campo, valor in registro["campos"].items()
-                          if campo in columnas_permitidas}
-        campos_incluidos.update(campos_seguros)
-        registros_seguros.append({
-            "referencia_origen": {"instancia_id": referencia[0], "entidad": referencia[1], "id_local": referencia[2]},
-            "campos": campos_seguros,
+    if not isinstance(permisos_por_accion, dict) or not isinstance(eventos, list):
+        raise PaqueteInvalido("Los permisos y eventos del paquete no son válidos.")
+    if not eventos:
+        raise PaqueteInvalido("El paquete debe contener al menos un evento.")
+
+    permisos = {}
+    for accion in ACCIONES:
+        declaradas = permisos_por_accion.get(accion, set())
+        if not isinstance(declaradas, (set, list, tuple)):
+            raise PaqueteInvalido(f"El perfil de {accion} no contiene una lista de columnas.")
+        columnas = set(declaradas)
+        if columnas - set(COLUMNAS_ESQUEMA):
+            raise PaqueteInvalido(f"El perfil de {accion} contiene columnas desconocidas.")
+        if columnas - COLUMNAS_ESCRITURA:
+            raise PaqueteInvalido(f"El perfil de {accion} contiene columnas de solo lectura o calculadas.")
+        permisos[accion] = columnas
+
+    ids_vistos = set()
+    eventos_seguros = []
+    columnas_incluidas = set()
+    for indice, evento in enumerate(eventos, start=1):
+        nombre = f"eventos[{indice}]"
+        if not isinstance(evento, dict):
+            raise PaqueteInvalido(f"{nombre} no es válido.")
+        accion = evento.get("tipo")
+        if not isinstance(accion, str) or accion not in ACCIONES:
+            raise PaqueteInvalido(f"{nombre}.tipo debe ser CREADO o EDITADO.")
+        evento_id = _uuid(evento.get("evento_id") or uuid4(), f"{nombre}.evento_id")
+        if evento_id in ids_vistos:
+            raise PaqueteInvalido(f"{nombre}.evento_id está repetido.")
+        ids_vistos.add(evento_id)
+        registro_id = _uuid(evento.get("registro_id"), f"{nombre}.registro_id")
+        antes, despues = evento.get("antes"), evento.get("despues")
+        if accion == "CREADO":
+            if antes is not None:
+                raise PaqueteInvalido(f"{nombre}: un evento CREADO debe tener antes=null.")
+            despues = _campos(despues, f"{nombre}.despues")
+            campos_antes = None
+            campos_despues = {k: v for k, v in despues.items() if k in permisos[accion]}
+        else:
+            campos_antes = _campos(antes, f"{nombre}.antes")
+            campos_despues = _campos(despues, f"{nombre}.despues")
+            if set(campos_antes) != set(campos_despues):
+                raise PaqueteInvalido(f"{nombre}: antes y despues deben incluir las mismas columnas.")
+            campos_antes = {k: v for k, v in campos_antes.items() if k in permisos[accion]}
+            campos_despues = {k: v for k, v in campos_despues.items() if k in permisos[accion]}
+        columnas_incluidas.update(campos_despues)
+        if campos_antes is not None:
+            columnas_incluidas.update(campos_antes)
+        eventos_seguros.append({
+            "evento_id": evento_id,
+            "registro_id": registro_id,
+            "tipo": accion,
+            "ocurrido_en": _fecha_hora(evento.get("ocurrido_en") or datetime.now(timezone.utc).isoformat(),
+                                       f"{nombre}.ocurrido_en"),
+            "antes": campos_antes,
+            "despues": campos_despues,
         })
 
     return {
@@ -93,90 +126,96 @@ def crear_paquete(*, instancia_origen, sede_origen, instancia_destino, sede_dest
         "creado_en": datetime.now(timezone.utc).isoformat(),
         "origen": {"instancia_id": origen_id, "sede": sede_origen},
         "destino": {"instancia_id": destino_id, "sede": sede_destino},
-        "operacion": operacion,
-        # Lista del esquema para identificar la versión de tabla. No implica que
-        # se envíen valores de columnas que el perfil no autoriza.
         "columnas_esquema": COLUMNAS_ESQUEMA.copy(),
-        "columnas_autorizadas": sorted(campos_incluidos),
-        "registros": registros_seguros,
+        "columnas_autorizadas": sorted(columnas_incluidas),
+        "eventos": eventos_seguros,
     }
 
 
-def validar_paquete(documento, *, instancia_destino, sede_destino, columnas_lectura, columnas_escritura):
-    """Valida el sobre y rechaza el paquete completo si trae campos no autorizados.
+def validar_paquete(documento, *, instancia_destino, sede_destino, permisos_por_accion):
+    """Valida el paquete completo contra identidad y políticas del receptor.
 
-    La API debe llamar esta función después de descifrar y autenticar al usuario,
-    y antes de escribir en la base de datos.
+    No aplica eventos ni modifica la base. El importador deberá deduplicar por
+    `evento_id` y comparar `antes` con el estado local antes de aplicar `despues`.
     """
     if not isinstance(documento, dict):
         raise PaqueteInvalido("El paquete debe ser un objeto JSON.")
     if documento.get("formato") != FORMATO or documento.get("version") != VERSION:
         raise PaqueteInvalido("El formato o la versión del paquete no son compatibles.")
-
     paquete_id = _uuid(documento.get("paquete_id"), "paquete_id")
+    _fecha_hora(documento.get("creado_en"), "creado_en")
     origen, destino = documento.get("origen"), documento.get("destino")
     if not isinstance(origen, dict) or not isinstance(destino, dict):
         raise PaqueteInvalido("Faltan los datos de origen o destino.")
-    _uuid(origen.get("instancia_id"), "origen.instancia_id")
+    origen_id = _uuid(origen.get("instancia_id"), "origen.instancia_id")
+    destino_id = _uuid(destino.get("instancia_id"), "destino.instancia_id")
+    if origen_id == destino_id:
+        raise PaqueteInvalido("El origen y el destino deben ser instalaciones distintas.")
     if origen.get("sede") not in SEDES:
         raise PaqueteInvalido("La sede de origen no es válida.")
-    if _uuid(destino.get("instancia_id"), "destino.instancia_id") != _uuid(instancia_destino, "instancia_destino"):
+    if destino_id != _uuid(instancia_destino, "instancia_destino"):
         raise PaqueteInvalido("El paquete está dirigido a otra instalación.")
     if destino.get("sede") != sede_destino:
         raise PaqueteInvalido("El paquete está dirigido a otra sede.")
-    if _uuid(origen["instancia_id"], "origen.instancia_id") == _uuid(destino["instancia_id"], "destino.instancia_id"):
-        raise PaqueteInvalido("El origen y el destino deben ser instalaciones distintas.")
-
-    operacion = documento.get("operacion")
-    if operacion not in OPERACIONES:
-        raise PaqueteInvalido("La operación no es válida.")
-    columnas = documento.get("columnas_esquema")
-    if columnas != COLUMNAS_ESQUEMA:
+    if documento.get("columnas_esquema") != COLUMNAS_ESQUEMA:
         raise PaqueteInvalido("El esquema de columnas no coincide con esta versión.")
     anunciadas = documento.get("columnas_autorizadas")
     if (not isinstance(anunciadas, list) or not all(isinstance(campo, str) for campo in anunciadas)
-            or len(anunciadas) != len(set(anunciadas))):
+            or len(anunciadas) != len(set(anunciadas)) or set(anunciadas) - set(COLUMNAS_ESQUEMA)):
         raise PaqueteInvalido("La lista de columnas autorizadas no es válida.")
-    if set(anunciadas) - set(COLUMNAS_ESQUEMA):
-        raise PaqueteInvalido("El paquete declara columnas que no existen en el esquema.")
-    registros = documento.get("registros")
-    if not isinstance(registros, list):
-        raise PaqueteInvalido("Los registros deben enviarse como una lista.")
+    eventos = documento.get("eventos")
+    if not isinstance(eventos, list):
+        raise PaqueteInvalido("Los eventos deben enviarse como una lista.")
+    if not eventos:
+        raise PaqueteInvalido("El paquete debe contener al menos un evento.")
+    if not isinstance(permisos_por_accion, dict):
+        raise PaqueteInvalido("Las políticas del receptor no son válidas.")
 
-    autorizadas = set(columnas_lectura if operacion == "CONSULTAR" else columnas_escritura)
-    origen_id = str(UUID(str(origen["instancia_id"])))
-    destino_id = str(UUID(str(destino["instancia_id"])))
-    instancia_referencia = destino_id if operacion == "SEGUIMIENTO" else origen_id
-    vistos = set()
-    campos_incluidos = set()
-    for indice, registro in enumerate(registros, start=1):
-        if not isinstance(registro, dict):
-            raise PaqueteInvalido(f"El registro {indice} no es válido.")
-        referencia = _referencia_origen(registro.get("referencia_origen"),
-                                        f"registros[{indice}].referencia_origen")
-        if referencia[0] != instancia_referencia:
-            raise PaqueteInvalido(f"La referencia del registro {indice} no corresponde a la instalación del trámite.")
-        if referencia in vistos:
-            raise PaqueteInvalido(f"La referencia de origen se repite en el registro {indice}.")
-        vistos.add(referencia)
-        campos = registro.get("campos")
-        if not isinstance(campos, dict):
-            raise PaqueteInvalido(f"Los campos del registro {indice} no son válidos.")
-        prohibidos = set(campos) - autorizadas
-        if prohibidos:
-            raise PaqueteInvalido(f"El registro {indice} incluye columnas no autorizadas: "
-                                  f"{', '.join(sorted(prohibidos))}.")
-        if set(campos) - set(COLUMNAS_ESQUEMA):
-            raise PaqueteInvalido(f"El registro {indice} incluye columnas desconocidas.")
-        campos_incluidos.update(campos)
+    ids_vistos = set()
+    columnas_incluidas = set()
+    for indice, evento in enumerate(eventos, start=1):
+        nombre = f"eventos[{indice}]"
+        if not isinstance(evento, dict):
+            raise PaqueteInvalido(f"{nombre} no es válido.")
+        evento_id = _uuid(evento.get("evento_id"), f"{nombre}.evento_id")
+        if evento_id in ids_vistos:
+            raise PaqueteInvalido(f"{nombre}.evento_id está repetido.")
+        ids_vistos.add(evento_id)
+        _uuid(evento.get("registro_id"), f"{nombre}.registro_id")
+        accion = evento.get("tipo")
+        if not isinstance(accion, str) or accion not in ACCIONES:
+            raise PaqueteInvalido(f"{nombre}.tipo debe ser CREADO o EDITADO.")
+        if not isinstance(permisos_por_accion.get(accion), (set, list, tuple)):
+            raise PaqueteInvalido(f"No hay política receptora para eventos {accion.lower()}.")
+        permitidas = set(permisos_por_accion[accion])
+        if permitidas - set(COLUMNAS_ESQUEMA):
+            raise PaqueteInvalido("La política receptora contiene columnas desconocidas.")
+        if permitidas - COLUMNAS_ESCRITURA:
+            raise PaqueteInvalido("La política receptora incluye columnas calculadas o de sistema.")
+        _fecha_hora(evento.get("ocurrido_en"), f"{nombre}.ocurrido_en")
+        antes, despues = evento.get("antes"), evento.get("despues")
+        if accion == "CREADO":
+            if antes is not None:
+                raise PaqueteInvalido(f"{nombre}: un evento CREADO debe tener antes=null.")
+            despues = _campos(despues, f"{nombre}.despues")
+            antes_campos = None
+            despues_campos = despues
+        else:
+            antes_campos = _campos(antes, f"{nombre}.antes")
+            despues_campos = _campos(despues, f"{nombre}.despues")
+            if set(antes_campos) != set(despues_campos):
+                raise PaqueteInvalido(f"{nombre}: antes y despues deben incluir las mismas columnas.")
+        campos_evento = set(despues_campos) | (set(antes_campos) if antes_campos is not None else set())
+        prohibidas = campos_evento - permitidas
+        if prohibidas:
+            raise PaqueteInvalido(f"{nombre} incluye columnas no autorizadas: {', '.join(sorted(prohibidas))}.")
+        columnas_incluidas.update(campos_evento)
 
-    if set(anunciadas) != campos_incluidos:
-        raise PaqueteInvalido("La lista de columnas del paquete no coincide con los datos enviados.")
-
+    if columnas_incluidas != set(anunciadas):
+        raise PaqueteInvalido("La lista de columnas del paquete no coincide con sus eventos.")
     return {
         "paquete_id": paquete_id,
-        "origen": {"instancia_id": str(UUID(str(origen["instancia_id"]))), "sede": origen["sede"]},
-        "destino": {"instancia_id": str(UUID(str(destino["instancia_id"]))), "sede": destino["sede"]},
-        "operacion": operacion,
-        "registros": registros,
+        "origen": {"instancia_id": origen_id, "sede": origen["sede"]},
+        "destino": {"instancia_id": destino_id, "sede": destino["sede"]},
+        "eventos": eventos,
     }

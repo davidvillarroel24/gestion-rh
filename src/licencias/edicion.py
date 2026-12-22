@@ -207,6 +207,10 @@ class TramiteForm(DatosAOP, forms.ModelForm):
 
     def save(self, usuario):
         tramite = super().save(commit=False)
+        instantanea_anterior = None
+        if tramite.pk:
+            from .eventos import instantanea_tramite
+            instantanea_anterior = instantanea_tramite(Tramite.objects.get(pk=tramite.pk))
         if self.aop is None:
             self.aop = AOP(nombre=self.aop_nueva)
         self.guardar_en(self.aop)
@@ -215,7 +219,7 @@ class TramiteForm(DatosAOP, forms.ModelForm):
             tramite.proyecto = self.proyecto
         if not tramite.pk:
             tramite.registrado_por = usuario
-        tramite.save()
+        tramite.save(intercambio_actor=usuario, intercambio_antes=instantanea_anterior)
         return tramite
 
 

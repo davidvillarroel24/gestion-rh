@@ -1,0 +1,37 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Licencias móvil{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="manifest" href="{% url 'licencias:manifest' %}">
+  <meta name="theme-color" content="#176b50">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="{% static 'licencias/icon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'licencias/movil.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<section class="movil-app" id="movil-app" data-api="{% url 'licencias:api_consultar_tramites' %}"
+      data-perfil="{% url 'licencias:api_perfil_intercambio' %}">
+  <header class="movil-cabecera">
+    <div>
+      <p class="movil-kicker">SDMAyRH · LICENCIAS</p>
+      <h1>Trámites</h1>
+    </div>
+    <button class="movil-instalar" id="instalar" type="button" hidden>Instalar</button>
+  </header>
+
+  <p class="movil-estado" id="estado" role="status" aria-live="polite">Conectando…</p>
+  <form class="movil-busqueda" id="busqueda">
+    <label for="q">Buscar en los campos permitidos</label>
+    <div><input id="q" name="q" type="search" autocomplete="off" placeholder="Número o nombre…">
+      <button type="submit">Buscar</button></div>
+  </form>
+  <section class="movil-lista" id="resultados" aria-label="Trámites"></section>
+  <button class="movil-mas" id="mas" type="button" hidden>Cargar más</button>
+  <p class="movil-nota">Esta versión consulta datos cuando hay conexión. Aún no guarda trámites para uso sin conexión.</p>
+</section>
+<script src="{% static 'licencias/movil.js' %}" defer></script>
+{% endblock %}

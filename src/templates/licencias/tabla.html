@@ -13,6 +13,7 @@
 <div class="cabecera-licencias">
   <h1>Licencias ambientales</h1>
   <div class="acciones-licencias">
+    <a class="boton secundario" href="{% url 'licencias:movil' %}">Vista móvil instalable</a>
     {% if perms.licencias.add_tramite %}<a class="boton secundario" href="{% url 'licencias:nuevo' %}" title="Formulario completo, con todos los campos">Formulario</a>{% endif %}
     <a class="boton secundario" href="{% url 'licencias:alertas' %}" title="Vencidos, por vencer y documentos anuales no presentados">Alertas</a>
     <a class="boton secundario" href="{% url 'licencias:excel' %}?{{ parametros }}" title="Lo filtrado, con las columnas visibles">Descargar Excel</a>

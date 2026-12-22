@@ -2,6 +2,7 @@
 
 import io
 from datetime import date
+from pathlib import Path
 
 from django import forms
 from django.contrib.auth.models import Group
@@ -12,11 +13,11 @@ from django.db import transaction
 from django.db.models import ProtectedError
 from django.core.paginator import Paginator
 from django.forms import modelformset_factory
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
@@ -102,6 +103,34 @@ def inicio(request):
                   "destino": "consultas" if pestana == "consultas" else "tramites",
                   "revisar": reverse("licencias:pegar_revisar"), "guardar": reverse("licencias:pegar_guardar")},
     })
+
+
+@login_required
+def movil(request):
+    """Interfaz móvil instalable de Licencias (consulta online inicial)."""
+    _solo_licencias(request.user)
+    return render(request, "licencias/movil.html")
+
+
+@login_required
+@require_GET
+def service_worker(request):
+    """Sirve el worker desde /licencias/ para que pueda controlar esa ruta."""
+    _solo_licencias(request.user)
+    ruta = Path(__file__).resolve().parent / "static" / "licencias" / "sw.js"
+    respuesta = FileResponse(ruta.open("rb"), content_type="application/javascript; charset=utf-8")
+    respuesta["Service-Worker-Allowed"] = "/licencias/"
+    respuesta["Cache-Control"] = "no-cache"
+    return respuesta
+
+
+@require_GET
+def manifest(request):
+    """El MIME de .webmanifest varía entre instalaciones de Windows; fijarlo aquí."""
+    ruta = Path(__file__).resolve().parent / "static" / "licencias" / "manifest.webmanifest"
+    respuesta = FileResponse(ruta.open("rb"), content_type="application/manifest+json; charset=utf-8")
+    respuesta["Cache-Control"] = "public, max-age=3600"
+    return respuesta
 
 
 @login_required

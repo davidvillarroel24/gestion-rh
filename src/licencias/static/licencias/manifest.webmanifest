@@ -1,0 +1,16 @@
+{
+  "id": "/licencias/movil/",
+  "name": "Licencias ambientales · SDMAyRH",
+  "short_name": "Licencias",
+  "description": "Consulta móvil de trámites ambientales autorizados.",
+  "lang": "es-BO",
+  "start_url": "/licencias/movil/",
+  "scope": "/licencias/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f7f5",
+  "theme_color": "#176b50",
+  "icons": [
+    { "src": "/static/licencias/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

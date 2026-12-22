@@ -5,7 +5,8 @@ from simple_history.admin import SimpleHistoryAdmin
 
 from core.admin import CatalogoAdmin
 
-from .models import AOP, Categoria, ConfiguracionLicencias, Equivalencia, Feriado, TipoDocumentoAmbiental, TipoIngreso, Tramite
+from .models import (AOP, Categoria, ConfiguracionLicencias, Equivalencia, EventoIntercambioLicencias, Feriado,
+                     EventoIntercambioRecibido, TipoDocumentoAmbiental, TipoIngreso, Tramite)
 
 for modelo in (TipoDocumentoAmbiental, Categoria, TipoIngreso):
     admin.site.register(modelo, CatalogoAdmin)
@@ -30,3 +31,31 @@ class TramiteAdmin(SimpleHistoryAdmin):
 admin.site.register(Equivalencia, SimpleHistoryAdmin)
 admin.site.register(Feriado)
 admin.site.register(ConfiguracionLicencias, SimpleHistoryAdmin)
+
+
+@admin.register(EventoIntercambioLicencias)
+class EventoIntercambioLicenciasAdmin(admin.ModelAdmin):
+    list_display = ["evento_id", "tipo", "registro_id", "ocurrido_en", "sede_origen", "actor"]
+    list_filter = ["tipo", "sede_origen", "ocurrido_en"]
+    search_fields = ["evento_id", "registro_id", "tramite__numero"]
+    readonly_fields = [field.name for field in EventoIntercambioLicencias._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(EventoIntercambioRecibido)
+class EventoIntercambioRecibidoAdmin(admin.ModelAdmin):
+    list_display = ["evento_id", "registro_id", "estado", "recibido_en", "resuelto_en"]
+    list_filter = ["estado", "recibido_en"]
+    search_fields = ["evento_id", "registro_id", "detalle"]
+    readonly_fields = [field.name for field in EventoIntercambioRecibido._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

@@ -17,7 +17,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from simple_history.models import HistoricalRecords
 
 from core.models import Catalogo, Persona
@@ -99,6 +99,9 @@ class AOP(models.Model):
 
 class Tramite(models.Model):
     # Dos números (D32): el id interno no cambia nunca; el «número» del folder se corrige y puede repetirse.
+    # `intercambio_id` identifica el trámite entre bases; no sustituye al PK local.
+    intercambio_id = models.UUIDField(default=uuid4, unique=True, editable=False,
+                                     help_text="Identificador global estable; se conserva al intercambiar entre sedes.")
     numero = models.CharField("número", max_length=40, blank=True, help_text="Número del folder (editable).")
     numero_asignado = models.CharField("número asignado", max_length=100, blank=True)
     aop = models.ForeignKey(AOP, on_delete=models.PROTECT, related_name="tramites", verbose_name="AOP")
@@ -138,6 +141,25 @@ class Tramite(models.Model):
 
     def __str__(self):
         return f"{self.numero or f'#{self.pk}'} – {self.aop}"
+
+    def save(self, *args, **kwargs):
+        # La identidad global se asigna al crear y no se puede cambiar después.
+        actor = kwargs.pop("intercambio_actor", None)
+        instantanea_anterior = kwargs.pop("intercambio_antes", None)
+        registrar_intercambio = kwargs.pop("registrar_intercambio", True)
+        using = kwargs.get("using") or self._state.db or "default"
+        anterior = instantanea_anterior
+        if self.pk:
+            previo = type(self).objects.using(using).filter(pk=self.pk).first()
+            if previo and instantanea_anterior is None:
+                self.intercambio_id = previo.intercambio_id
+                from .eventos import instantanea_tramite
+                anterior = instantanea_tramite(previo)
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            if registrar_intercambio:
+                from .eventos import registrar_evento_tramite
+                registrar_evento_tramite(self, anterior=anterior, actor=actor, using=using)
 
     def clean(self):
         if self.fecha_presentacion and self.fecha_resultado and self.fecha_resultado < self.fecha_presentacion:
@@ -254,7 +276,7 @@ class PerfilIntercambioLicencias(models.Model):
     OPERACIONES = [
         ("CONSULTAR", "Consultar trámites"),
         ("CREAR", "Crear trámite"),
-        ("SEGUIMIENTO", "Actualizar seguimiento"),
+        ("EDITAR", "Editar trámite"),
     ]
 
     rol = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="perfiles_intercambio_licencias")
@@ -279,10 +301,7 @@ class PerfilIntercambioLicencias(models.Model):
     def clean(self):
         super().clean()
         validas = {campo for campo, _ in COLUMNAS}
-        escribibles = {"numero", "numero_asignado", "fecha_presentacion", "aop", "municipios",
-                       "tipo_documento", "gestion_documento", "representante", "consultor", "telefono",
-                       "correo", "tipo_ingreso", "tecnico", "legal", "categoria", "fecha_resultado",
-                       "entregado", "fecha_recepcion", "nro_recepcion", "observaciones", "proyecto"}
+        escribibles = COLUMNAS_ESCRITURA
         lectura = set(self.columnas_lectura or [])
         escritura = set(self.columnas_escritura or [])
         errores = {}
@@ -294,6 +313,14 @@ class PerfilIntercambioLicencias(models.Model):
             errores["columnas_escritura"] = "Toda columna editable también debe estar autorizada para lectura."
         if errores:
             raise ValidationError(errores)
+
+
+COLUMNAS_ESCRITURA = {
+    "numero", "numero_asignado", "fecha_presentacion", "aop", "municipios",
+    "tipo_documento", "gestion_documento", "representante", "consultor", "telefono",
+    "correo", "tipo_ingreso", "tecnico", "legal", "categoria", "fecha_resultado",
+    "entregado", "fecha_recepcion", "nro_recepcion", "observaciones", "proyecto",
+}
 
 
 class ReferenciaTramiteIntercambio(models.Model):
@@ -317,6 +344,54 @@ class ReferenciaTramiteIntercambio(models.Model):
 
     def __str__(self):
         return f"{self.sede_externa}:{self.id_externo} → {self.tramite_id}"
+
+
+class EventoIntercambioLicencias(models.Model):
+    """Evento de alta o ediciÃ³n del trÃ¡mite, conservado para sincronizaciÃ³n."""
+
+    ACCIONES = [("CREADO", "TrÃ¡mite creado"), ("EDITADO", "TrÃ¡mite editado")]
+    evento_id = models.UUIDField(default=uuid4, unique=True, editable=False)
+    tramite = models.ForeignKey(Tramite, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="eventos_intercambio")
+    registro_id = models.UUIDField(db_index=True, help_text="UUID global inmutable del trÃ¡mite.")
+    tipo = models.CharField(max_length=10, choices=ACCIONES)
+    ocurrido_en = models.DateTimeField(auto_now_add=True)
+    antes = models.JSONField(null=True, blank=True)
+    despues = models.JSONField(default=dict)
+    instancia_origen = models.UUIDField(null=True, blank=True)
+    sede_origen = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.SEDES, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="eventos_intercambio_licencias")
+
+    class Meta:
+        verbose_name = "evento de intercambio de Licencias"
+        verbose_name_plural = "eventos de intercambio de Licencias"
+        ordering = ["ocurrido_en", "id"]
+
+    def __str__(self):
+        return f"{self.tipo} Â· {self.registro_id} Â· {self.evento_id}"
+
+
+class EventoIntercambioRecibido(models.Model):
+    """Idempotencia y resultado individual de cada evento remoto recibido."""
+
+    ESTADOS = [("APLICADO", "Aplicado"), ("PENDIENTE", "Pendiente"), ("CONFLICTO", "Conflicto")]
+    evento_id = models.UUIDField(unique=True)
+    paquete = models.ForeignKey("PaqueteIntercambioRecibido", on_delete=models.PROTECT, related_name="eventos")
+    registro_id = models.UUIDField(db_index=True)
+    estado = models.CharField(max_length=12, choices=ESTADOS)
+    contenido = models.JSONField(default=dict)
+    detalle = models.TextField(blank=True)
+    recibido_en = models.DateTimeField(auto_now_add=True)
+    resuelto_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "evento remoto de Licencias"
+        verbose_name_plural = "eventos remotos de Licencias"
+        ordering = ["recibido_en", "id"]
+
+    def __str__(self):
+        return f"{self.estado} Â· {self.registro_id} Â· {self.evento_id}"
 
 
 class PaqueteIntercambioRecibido(models.Model):
