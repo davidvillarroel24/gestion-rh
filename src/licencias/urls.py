@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import edicion, importacion, views
+from . import api_intercambio, edicion, importacion, views
 
 app_name = "licencias"
 
 urlpatterns = [
+    path("api/intercambio/identidad/", api_intercambio.identidad, name="api_identidad"),
+    path("api/intercambio/perfil/", api_intercambio.perfil, name="api_perfil_intercambio"),
+    path("api/intercambio/validar/", api_intercambio.validar_paquete_api, name="api_validar_paquete"),
     path("", views.inicio, name="inicio"),
     path("pegar/revisar/", importacion.pegar_revisar, name="pegar_revisar"),
     path("pegar/guardar/", importacion.pegar_guardar, name="pegar_guardar"),

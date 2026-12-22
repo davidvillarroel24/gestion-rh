@@ -35,6 +35,11 @@ def env_list(nombre, por_defecto=""):
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 
+# Identidad local para la API de intercambio de Licencias. Se configura por
+# instalación; sin ambos valores la API informa que no está lista para recibir.
+LICENCIAS_INSTANCIA_ID = os.environ.get("LICENCIAS_INSTANCIA_ID", "").strip()
+LICENCIAS_SEDE = os.environ.get("LICENCIAS_SEDE", "").strip()
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     raise ImproperlyConfigured("Falta DJANGO_SECRET_KEY (ver deploy/.env.example).")

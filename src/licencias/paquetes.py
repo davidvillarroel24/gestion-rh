@@ -59,9 +59,12 @@ def crear_paquete(*, instancia_origen, sede_origen, instancia_destino, sede_dest
 
     origen_id = _uuid(instancia_origen, "instancia_origen")
     destino_id = _uuid(instancia_destino, "instancia_destino")
+    if origen_id == destino_id:
+        raise PaqueteInvalido("El origen y el destino deben ser instalaciones distintas.")
     instancia_referencia = destino_id if operacion == "SEGUIMIENTO" else origen_id
     registros_seguros = []
     campos_incluidos = set()
+    referencias_vistas = set()
     for indice, registro in enumerate(registros, start=1):
         if not isinstance(registro, dict) or not isinstance(registro.get("campos"), dict):
             raise PaqueteInvalido(f"El registro {indice} no tiene un objeto de campos válido.")
@@ -69,6 +72,9 @@ def crear_paquete(*, instancia_origen, sede_origen, instancia_destino, sede_dest
                                         f"registros[{indice}].referencia_origen")
         if referencia[0] != instancia_referencia:
             raise PaqueteInvalido(f"La referencia del registro {indice} no corresponde a la instalación del trámite.")
+        if referencia in referencias_vistas:
+            raise PaqueteInvalido(f"La referencia de origen se repite en el registro {indice}.")
+        referencias_vistas.add(referencia)
         desconocidas = set(registro["campos"]) - set(COLUMNAS_ESQUEMA)
         if desconocidas:
             raise PaqueteInvalido(f"El registro {indice} contiene columnas desconocidas.")
@@ -118,6 +124,8 @@ def validar_paquete(documento, *, instancia_destino, sede_destino, columnas_lect
         raise PaqueteInvalido("El paquete está dirigido a otra instalación.")
     if destino.get("sede") != sede_destino:
         raise PaqueteInvalido("El paquete está dirigido a otra sede.")
+    if _uuid(origen["instancia_id"], "origen.instancia_id") == _uuid(destino["instancia_id"], "destino.instancia_id"):
+        raise PaqueteInvalido("El origen y el destino deben ser instalaciones distintas.")
 
     operacion = documento.get("operacion")
     if operacion not in OPERACIONES:
