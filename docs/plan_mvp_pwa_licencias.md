@@ -120,3 +120,17 @@ El flujo general está documentado y la implementación inicial del modelo de pe
 ## Criterio de aceptación
 
 El MVP queda aceptado cuando un trámite con UUID global puede crearse/editarse en ambas sedes, sus eventos `antes/después` se pueden entregar en cualquier orden, se deduplican y aplican solo contra el estado esperado, quedan auditados y los conflictos no pisan datos silenciosamente.
+
+### Avance de cifrado e importación (2026-12-25)
+
+Se incorporó `cryptography==51.0.1`. `src/licencias/cifrado.py` cifra el paquete con AES-256-GCM y envuelve la clave con RSA-OAEP; el destino queda autenticado y las alteraciones se detectan. `GET /licencias/api/intercambio/identidad/` expone la clave pública y su huella SHA-256 cuando hay clave privada configurada. El comando `generar_clave_intercambio` crea la clave de instalación fuera del repositorio. `POST /licencias/api/intercambio/aplicar-cifrado/` requiere sesión y rol de Licencias, descifra solo para la sede destinataria y reutiliza la validación de campos, permisos, deduplicación y conflictos. La PWA ya permite seleccionar un archivo `.sdlic`/JSON cifrado y enviarlo con CSRF y confirmación del funcionario. Django admite cuerpos de hasta 4 MB; el contenido en claro del paquete está limitado a 2 MB.
+
+El exportador y el registro manual de destinos ya están disponibles para pruebas. Continúan pendientes los QR y el almacenamiento de datos o cambios para trabajo offline.
+
+### Avance para prueba de intercambio desde la PWA (2026-12-25)
+
+Se agregó `POST /licencias/api/intercambio/exportar-cifrado/`. La instalación de origen toma eventos locales de salida, vuelve a filtrar sus columnas según la operación autorizada del usuario, verifica que la huella SHA-256 corresponda a la clave pública pegada y genera un `.sdlic` cifrado. El lote admite hasta 100 eventos y usa un cursor de ID que el funcionario avanza después de guardar o enviar el archivo. La PWA permite configurar manualmente sede, UUID, PEM y huella del destino en el almacenamiento local del dispositivo; también permite descargar e importar el archivo. La importación valida sesión, rol, destino y matriz de columnas en el backend.
+
+**Prueba manual:** en cada instalación configura un UUID distinto, sede correcta y una ruta de clave privada fuera del repositorio en `deploy/.env`; ejecuta `manage.py generar_clave_intercambio`. Abre `/licencias/api/intercambio/identidad/` para copiar UUID, sede, PEM y huella de la instalación receptora. Después de configurar la identidad de origen, crea o edita un trámite de prueba para que se registre un evento con esa identidad. En la PWA de origen guarda ese destino y exporta; en la PWA de destino importa el `.sdlic` con un usuario autorizado para las acciones del paquete. Para instalarla en el teléfono, sirve el sitio con HTTPS confiable desde ese teléfono. La API de identidad funciona sin iniciar sesión; exportación, importación y consulta requieren sesión con acceso a Licencias.
+
+Quedan fuera de esta prueba el QR, las altas/ediciones offline en el teléfono, el bloqueo y caducidad del almacenamiento local, y el flujo de sincronización automática. Los paquetes de eventos del servidor sí pueden probarse; la PWA todavía no genera cambios offline propios.

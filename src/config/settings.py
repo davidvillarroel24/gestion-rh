@@ -39,6 +39,8 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 # instalación; sin ambos valores la API informa que no está lista para recibir.
 LICENCIAS_INSTANCIA_ID = os.environ.get("LICENCIAS_INSTANCIA_ID", "").strip()
 LICENCIAS_SEDE = os.environ.get("LICENCIAS_SEDE", "").strip()
+LICENCIAS_CLAVE_PRIVADA = os.environ.get("LICENCIAS_CLAVE_PRIVADA", "").strip()
+DATA_UPLOAD_MAX_MEMORY_SIZE = 4 * 1024 * 1024
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:

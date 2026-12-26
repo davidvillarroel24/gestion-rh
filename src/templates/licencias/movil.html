@@ -14,7 +14,9 @@
 
 {% block pagina %}
 <section class="movil-app" id="movil-app" data-api="{% url 'licencias:api_consultar_tramites' %}"
-      data-perfil="{% url 'licencias:api_perfil_intercambio' %}">
+      data-perfil="{% url 'licencias:api_perfil_intercambio' %}"
+      data-api-aplicar-cifrado="{% url 'licencias:api_aplicar_paquete_cifrado' %}"
+      data-api-exportar-cifrado="{% url 'licencias:api_exportar_paquete_cifrado' %}">
   <header class="movil-cabecera">
     <div>
       <p class="movil-kicker">SDMAyRH · LICENCIAS</p>
@@ -32,6 +34,46 @@
   <section class="movil-lista" id="resultados" aria-label="Trámites"></section>
   <button class="movil-mas" id="mas" type="button" hidden>Cargar más</button>
   <p class="movil-nota">Esta versión consulta datos cuando hay conexión. Aún no guarda trámites para uso sin conexión.</p>
+  <section class="movil-intercambio" aria-labelledby="titulo-destino">
+    <h2 id="titulo-destino">Destino de intercambio</h2>
+    <p>En la PC destino, abre <code>/licencias/api/intercambio/identidad/</code> y copia su instancia, sede, clave publica y huella SHA-256. Guarda esta configuracion en el celular.</p>
+    <form id="configurar-destino">
+      <label for="destino-sede">Sede destino</label>
+      <select id="destino-sede" required>
+        <option value="PLANTA-BAJA">PLANTA-BAJA</option>
+        <option value="PISO-4">PISO-4</option>
+        <option value="PISO-3">PISO-3</option>
+      </select>
+      <label for="destino-instancia">ID de instancia (UUID)</label>
+      <input id="destino-instancia" type="text" inputmode="text" autocomplete="off" required>
+      <label for="destino-clave">Clave publica PEM</label>
+      <textarea id="destino-clave" rows="6" autocapitalize="off" spellcheck="false" required></textarea>
+      <label for="destino-huella">Huella SHA-256</label>
+      <input id="destino-huella" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" required>
+      <label for="desde-evento-id">Continuar despues del ID de evento</label>
+      <input id="desde-evento-id" type="number" min="0" step="1" value="0" inputmode="numeric">
+      <div class="movil-acciones">
+        <button type="submit">Guardar destino</button>
+        <button id="borrar-destino" type="button">Borrar configuracion</button>
+      </div>
+    </form>
+    <form id="exportar-paquete">
+      {% csrf_token %}
+      <button type="submit">Crear archivo cifrado para este destino</button>
+    </form>
+    <p id="estado-exportacion" role="status" aria-live="polite"></p>
+  </section>
+  <section class="movil-intercambio" aria-labelledby="titulo-importar-paquete">
+    <h2 id="titulo-importar-paquete">Recibir paquete cifrado</h2>
+    <p>Selecciona el archivo que corresponde a esta instalaciÃ³n. El servidor lo descifra y valida con tu sesiÃ³n y permisos.</p>
+    <form id="importar-paquete">
+      {% csrf_token %}
+      <label for="archivo-paquete">Archivo de intercambio</label>
+      <input id="archivo-paquete" name="archivo" type="file" accept=".sdlic,.json,application/json" required>
+      <button type="submit">Revisar e importar</button>
+    </form>
+    <p id="estado-importacion" role="status" aria-live="polite"></p>
+  </section>
 </section>
 <script src="{% static 'licencias/movil.js' %}" defer></script>
 {% endblock %}
