@@ -150,6 +150,59 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml down -v
 - **Alertas** (`/licencias/alertas/`, ambos roles; en la barra con un contador): vencidos, por vencer (según los días de cada categoría y los «días de aviso»), documento anual (IMA) presentado el año pasado y no este año, y datos por revisar (administrador). No alerta un trámite al que siguió otro de la misma AOP y tipo de documento (p. ej. un observado que ya reingresó). Descarga en Excel. Sin días configurados en las categorías no hay vencidos.
 - Vencimiento: `licencias/plazos.py`; alertas: `licencias/alertas.py`. Próximas etapas: resumen (11.6), trámites en el panel del proyecto (11.7).
 
+## PWA de Licencias: estado y próximos pasos
+
+Revisión del **2026-12-26** sobre el commit `4095ca2`. Alcance y decisiones: [docs/plan_mvp_pwa_licencias.md](docs/plan_mvp_pwa_licencias.md).
+
+**Qué es**: cada sede (`PLANTA-BAJA`, `PISO-4`, luego `PISO-3`) tiene su instalación y su base. `/licencias/movil/` consulta trámites con conexión y exporta e importa archivos cifrados `.sdlic` que se llevan de una sede a otra (p. ej. por WhatsApp). Los permisos de cada perfil se configuran en Licencias → Configuración → intercambio.
+
+> **Todavía no usar con datos reales**: los errores 1 y 2 impiden el intercambio o borran datos.
+
+### Errores por corregir
+
+- [ ] **1. Se rechaza todo paquete con dos eventos del mismo tipo** (comprobado). `_validar_documento` en `licencias/api_intercambio.py` compara `len(acciones)` (tipos distintos) con `len(documento["eventos"])`. La exportación junta hasta 100 eventos. Validar el tipo de cada evento sin comparar cantidades y agregar una prueba con varias altas y ediciones.
+- [ ] **2. Un alta remota borra datos de una AOP existente** (comprobado con representante y consultor; los municipios siguen el mismo camino). `_relaciones_aop` en `licencias/recepcion.py` asigna también los valores vacíos. Sobre una AOP existente, un vacío no debe borrar y una diferencia debe quedar como conflicto.
+- [ ] **3. Cambios que no generan evento** (visto en el código): ficha de la AOP (`AOPForm`), «Revisión de datos» (`bulk_update_with_history` en `licencias/revision.py`) y papelera (`eliminado` no está en la instantánea).
+- [ ] **4. Pendientes y conflictos sin salida** (visto en el código): solo se reintenta un pendiente cuando llega el alta del mismo trámite; reimportar el paquete devuelve el resultado anterior; no hay pantalla para resolver.
+- [ ] **5. Texto con codificación dañada** (`instalaciÃ³n`) en `templates/licencias/movil.html`, `licencias/static/licencias/movil.js`, `licencias/cifrado.py`, `licencias/models.py` y la migración `0007`.
+
+### Orden recomendado
+
+1. Errores 1, 2 y 5, con pruebas.
+2. Errores 3 y 4.
+3. Ciclo completo entre dos instalaciones reales: alta, exportar, importar, editar y devolver.
+4. Perfiles iniciales acordados con el área.
+5. QR, registro de destinos en la web y varios destinos por celular (hoy guarda uno).
+6. Alta y edición en el celular sin conexión: datos locales, cola de cambios, bloqueo por inactividad y caducidad.
+7. Piloto en Planta baja y Piso 4.
+
+### Antes de instalar en las sedes
+
+- **Las bases de las sedes deben salir de una misma copia.** La migración `licencias/0005` da a cada trámite un UUID aleatorio: si el historial se carga por separado, las ediciones no encuentran el trámite en la otra sede.
+- Cada instalación necesita su UUID, su sede y su clave (ver abajo). La clave no se copia entre PCs.
+- El celular debe confiar en el certificado de Caddy (`tls internal`) para instalar la PWA.
+- Los scripts de `deploy/windows/` todavía no crean ni respaldan la clave de intercambio.
+- Falta agregar iconos PNG de 192 y 512 px (hoy solo SVG).
+- En el `.env`, `DJANGO_CSRF_TRUSTED_ORIGINS` debe llevar la dirección con la que se entra (`https://<IP>:8443`), no `0.0.0.0`; `Caddyfile.dev` trae la IP de la PC donde se probó.
+
+### Retomar en otra PC
+
+`deploy/.env` y la clave privada no están en git. Después de clonar:
+
+1. Instalar PostgreSQL 17, **PostGIS** y QGIS; crear rol y base (sección «Desarrollo en la PC sin Docker»).
+2. Crear el entorno: `python -m venv .venv` y `.venv\Scripts\pip install -r requirements.txt`.
+3. Copiar `deploy/.env.example` a `deploy/.env` y completar contraseñas, `DB_HOST`, `DB_PORT`, rutas de QGIS y:
+
+   ```env
+   LICENCIAS_INSTANCIA_ID=<UUID propio de esta PC>
+   LICENCIAS_SEDE=PISO-4
+   LICENCIAS_CLAVE_PRIVADA=C:\GestionRH\config\licencias-clave-privada.pem
+   ```
+
+   El UUID se genera con `python -c "import uuid; print(uuid.uuid4())"`.
+4. Crear la carpeta de la clave y, desde `src/`: `..\.venv\Scripts\python manage.py migrate` y `..\.venv\Scripts\python manage.py generar_clave_intercambio`.
+5. Comprobar `/licencias/api/intercambio/identidad/`: debe responder 200 con la clave pública.
+
 ## Importar y exportar
 
 `/importar/` (en el visor: Datos → Importar / Plantillas Excel / Exportar).
@@ -177,10 +230,13 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml down -v
 
 ```powershell
 cd src
-..\.venv\Scripts\python manage.py test
+..\.venv\Scripts\python manage.py collectstatic --noinput
+..\.venv\Scripts\python manage.py test --keepdb
 ```
 
-(Necesitan permiso para crear una base de prueba con PostGIS; en Docker funcionan directo.)
+(Necesitan permiso para crear una base de prueba con PostGIS; en Docker funcionan directo.) Sin `collectstatic` fallan las pruebas que muestran páginas. Fuera de Docker, el rol necesita `CREATEDB`; si la migración de prueba se detiene en PostGIS, ejecutar como `postgres` `CREATE EXTENSION postgis;` dentro de `test_gestionrh`.
+
+Resultado del 2026-12-26: 242 pruebas; con estáticos con hash falla solo `test_la_fila_esta_sobre_la_tabla` (busca `licencias/pegar.js` sin hash; pasa con el almacenamiento simple).
 
 ## Servidor en una PC con Windows (sin Docker)
 
