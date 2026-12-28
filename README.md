@@ -184,8 +184,9 @@ Los reportes de **proyectos** están hechos (tarjetas, gráficas, curva S, indic
 
 ### Por resolver
 
-- [ ] El diseño (D34) dice que los datos no públicos deben quedar en infraestructura del Estado. La PWA plantea mover archivos cifrados por WhatsApp: **consultar con Jurídica antes de usarlos con datos reales**.
-- [ ] `docs/diseno.md` sigue describiendo un solo servidor; falta registrar la decisión de usar tres PCs.
+- [x] Transporte de los archivos `.sdlic`: **memoria USB institucional**, no WhatsApp (D38, 2026-12-28).
+- [x] Tres PCs, una por sede, registradas en `docs/diseno.md` (D37, 2026-12-28).
+- [ ] Qué PC corresponde a cada sede y si `JESUS-UGA` es una de ellas.
 
 ### Opcional
 
@@ -195,7 +196,7 @@ Los reportes de **proyectos** están hechos (tarjetas, gráficas, curva S, indic
 
 Revisión del **2026-12-26** sobre el commit `4095ca2`; correcciones del **2026-12-27**. Alcance y decisiones: [docs/plan_mvp_pwa_licencias.md](docs/plan_mvp_pwa_licencias.md).
 
-**Qué es**: cada sede (`PLANTA-BAJA`, `PISO-4`, luego `PISO-3`) tiene su instalación y su base. `/licencias/movil/` consulta trámites con conexión y exporta e importa archivos cifrados `.sdlic` que se llevan de una sede a otra (p. ej. por WhatsApp). Los permisos de cada perfil se configuran en Licencias → Configuración → intercambio.
+**Qué es**: cada sede (`PLANTA-BAJA`, `PISO-4`, luego `PISO-3`) tiene su instalación y su base. `/licencias/movil/` consulta trámites con conexión y exporta e importa archivos cifrados `.sdlic` que se llevan de una sede a otra en una memoria USB institucional (D38; no por WhatsApp ni servicios externos). Los permisos de cada perfil se configuran en Licencias → Configuración → intercambio.
 
 > **Todavía no usar con datos reales**: falta probar el ciclo completo entre dos instalaciones.
 

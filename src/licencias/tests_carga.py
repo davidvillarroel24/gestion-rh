@@ -107,7 +107,7 @@ class PegarTests(BaseCarga):
         self.client.force_login(self.funcionario)
         r = self.client.get("/licencias/")
         self.assertContains(r, 'id="grilla-pegar"')
-        self.assertContains(r, "licencias/pegar.js")
+        self.assertContains(r, "licencias/pegar.")  # con manifest el nombre lleva hash: pegar.<hash>.js
         self.assertNotContains(r, 'href="/licencias/importar/"', msg_prefix="importar es solo del administrador")
         self.client.force_login(self.admin)
         self.assertContains(self.client.get("/licencias/"), 'href="/licencias/importar/"')

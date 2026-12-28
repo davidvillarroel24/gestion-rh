@@ -6,7 +6,7 @@
 >
 > Estado (2026-12-09): **Fases 0–3, 5–8 y 10 terminadas**, Fase 11 (licencias) en curso (11.1–11.4 hechas), en `gestion-rh/` (189 pruebas pasando). **En producción dentro de la red de la Gobernación** desde el 2026-12-07: esta PC (`JESUS-UGA`, 172.16.34.58) es el servidor, con servicios de Windows (waitress + Caddy + PostgreSQL 17), sin Docker, solo para la red local y con respaldo diario (D34–D36, §12.0). El **VPS deja de usarse para datos reales** (revisión legal, D34). **Siguen**: Fase 11 (11.5 revisor, 11.6 alertas, 11.7 vínculo con proyectos), Fase 9 (endurecimiento, abrir a más redes, capacitación) y la línea de salida cartográfica. Ver §13 «Siguientes fases». Modelos y migraciones serán provisionales hasta que el modelo se declare estable.
 >
-> Última actualización: 2026-12-09 (D34–D36: servidor dentro de la Gobernación, respaldo diario, verificación en dos pasos opcional).
+> Última actualización: 2026-12-09 (D34–D36: servidor dentro de la Gobernación, respaldo diario, verificación en dos pasos opcional). Ampliación 2026-12-28: D37–D38 (tres instalaciones de Licencias, intercambio por USB institucional).
 
 ---
 
@@ -85,6 +85,8 @@ Objetivo: reemplazar ambos por **una sola plataforma** en **Django + GeoDjango +
 | D34 | **Reemplaza a D19/D25 en cuanto a dónde se aloja**: tras la revisión legal (`informes/Informe_legal_alojamiento_y_app_sin_conexion.docx`: los datos no públicos deben estar en infraestructura del Estado), el sistema con datos reales se aloja **dentro de la red de la Gobernación**. Ahora: esta PC como servidor, con **servicios de Windows sin Docker** (waitress + Caddy + PostgreSQL 17 local; `gestion-rh/deploy/windows/`), abierto **solo a la red local** (172.16.34.0/24). Meta: una máquina virtual de la Unidad de Sistemas. El VPS no guarda datos reales. Docker queda para el VPS y la futura VM (el `Dockerfile` y el compose se mantienen) | 2026-12-07 |
 | D35 | **Reemplaza a D24**: respaldo automático diario en el servidor de Windows (`pg_dump` + `media`, 14 días, tarea programada a las 12:30) y antes de cada actualización | 2026-12-07 |
 | D36 | La **verificación en dos pasos es opcional**: cada usuario la activa en «Mi cuenta»; no se exige a nadie (`DJANGO_EXIGIR_2FA=0`; con 1 sería obligatoria para quienes administran) | 2026-12-09 |
+| D37 | **Amplía D34 — tres PCs, una por sede**: Planta baja (`PLANTA-BAJA`), Piso 4 (`PISO-4`) y, después del piloto, Piso 3 (`PISO-3`). Cada PC tiene su propia instalación con la misma versión del sistema (`deploy/windows/instalar.ps1`), su base PostgreSQL/PostGIS, su UUID de instalación (`LICENCIAS_INSTANCIA_ID`) y su clave privada de intercambio, que no se copia entre PCs ni entra en los respaldos. Las bases **no se conectan entre sí**: los trámites de Licencias pasan de una sede a otra como eventos (`CREADO`/`EDITADO`, con UUID global y valores antes/después) dentro de paquetes cifrados `.sdlic`, que se pueden entregar en cualquier orden y se deduplican y aplican sin pisar conflictos. Las tres bases deben **salir de una misma copia** inicial, para que los UUID de los trámites coincidan. Todos los datos siguen en equipos de la Gobernación (D34). Plan y detalle: [`docs/plan_mvp_pwa_licencias.md`](plan_mvp_pwa_licencias.md) | 2026-12-28 |
+| D38 | **Los archivos `.sdlic` se llevan entre sedes en una memoria USB de la institución**, no por WhatsApp ni otros servicios externos, para que los datos no públicos no salgan de la infraestructura del Estado (D34). El cifrado (AES-256-GCM + RSA-OAEP, solo la sede destinataria lo abre y se detecta cualquier alteración) protege el archivo si la memoria se pierde. Después de importar, el archivo se borra de la memoria | 2026-12-28 |
 
 ---
 
@@ -668,6 +670,8 @@ Flujo de trabajo:
 - Hallazgos al montarlo (2026-12-07): waitress 3 descarta las cabeceras `X-Forwarded-*` si no se le indica el proxy de confianza (`servir.py` confía solo en 127.0.0.1; así el registro de accesos guarda la IP real); `collectstatic` fallaba por los `sourceMappingURL` de `static/vendor` sin su `.map` (rompía también el build de Docker) → `core/estaticos.py`.
 - Riesgos de una PC como servidor (luz, Windows Update, disco, depender de QGIS para las DLL de GDAL): ver el informe y el LEEME. **Meta**: mudarlo a una máquina virtual de la Unidad de Sistemas (con el mismo Docker del VPS o con estos mismos scripts).
 
+**Instalaciones por sede (D37, 2026-12-28)**: para Licencias habrá tres PCs, una por sede (Planta baja, Piso 4 y después Piso 3), cada una montada como se describe arriba con `instalar.ps1`, su propia base y su clave de intercambio. Los trámites pasan entre ellas en archivos cifrados `.sdlic` llevados en una memoria USB institucional (D38). Falta definir qué PC es cada sede y si `JESUS-UGA` es una de ellas.
+
 ### 12.1 VPS Contabo — diseño original, sin datos reales desde D34
 
 #### Servidor
@@ -945,7 +949,7 @@ Se hace en etapas cortas; cada una se prueba en local y se sube al VPS ya probad
 - Ya hecho fuera de esta fase (2026-11-04): gestión de usuarios para el Administrador en `/usuarios/`, que reemplaza la vista de usuarios de «Gestión licencias».
 - **Aceptación de la fase**: registrar un AOP vinculado a un proyecto, seguir su trámite hasta su categoría final, ver la alerta cuando pasa los días configurados y verlo en el panel del proyecto; un funcionario de licencias entra directo a su tabla sin mapa.
 
-**Nueva línea acordada (2026-12-21): PWA de Licencias.** La web Django actual se conserva para oficina; se añadirá una PWA móvil y API solo para Licencias. El MVP intercambia trámites entre Planta baja y Piso 4 con paquetes cifrados y destinos configurados mediante QR; Piso 3 se incorpora después. El plan y el avance del paso 1 están en [`docs/plan_mvp_pwa_licencias.md`](plan_mvp_pwa_licencias.md). La matriz exacta de campos autorizados por sede y operación queda por acordar antes de habilitar escrituras en la API.
+**Nueva línea acordada (2026-12-21): PWA de Licencias.** La web Django actual se conserva para oficina; se añadirá una PWA móvil y API solo para Licencias. El MVP intercambia trámites entre Planta baja y Piso 4 con paquetes cifrados y destinos configurados mediante QR; Piso 3 se incorpora después. Cada sede tiene su propia PC, instalación y base (D37), y los paquetes viajan en una memoria USB institucional (D38). El plan y el avance del paso 1 están en [`docs/plan_mvp_pwa_licencias.md`](plan_mvp_pwa_licencias.md). La matriz exacta de campos autorizados por sede y operación queda por acordar antes de habilitar escrituras en la API.
 
 ### ⭐ Línea de trabajo especial — Salida cartográfica y reportes de mapa (iniciada 2026-12-03)
 Pedido del área: que el mapa sirva **como reporte** (imagen para informes, con su leyenda y estadísticas), no solo para consultar. Es una línea propia que se sigue ampliando.
