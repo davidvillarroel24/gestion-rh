@@ -150,6 +150,47 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml down -v
 - **Alertas** (`/licencias/alertas/`, ambos roles; en la barra con un contador): vencidos, por vencer (según los días de cada categoría y los «días de aviso»), documento anual (IMA) presentado el año pasado y no este año, y datos por revisar (administrador). No alerta un trámite al que siguió otro de la misma AOP y tipo de documento (p. ej. un observado que ya reingresó). Descarga en Excel. Sin días configurados en las categorías no hay vencidos.
 - Vencimiento: `licencias/plazos.py`; alertas: `licencias/alertas.py`. Próximas etapas: resumen (11.6), trámites en el panel del proyecto (11.7).
 
+## Pendientes del proyecto
+
+Revisión del **2026-12-28**, comparando [docs/diseno.md](docs/diseno.md) y el plan de la PWA con el código (sin ejecutar pruebas en esa revisión).
+
+Los reportes de **proyectos** están hechos (tarjetas, gráficas, curva S, indicadores, alertas, Excel, ficha técnica e imagen del mapa). Licencias tiene alertas y descarga en Excel, pero le falta el resumen.
+
+### Desarrollo
+
+- [ ] **Resumen de Licencias** (`/licencias/resumen/`, etapa 11.6): ingresos por mes, pendientes por técnico y observados. **Siguiente recomendado.**
+- [ ] **Trámites dentro del proyecto** (etapa 11.7): en el panel del visor y en la ficha técnica.
+- [ ] **PWA**: ver «PWA de Licencias» más abajo (alta y edición sin conexión, QR, varios destinos, bloqueo por inactividad, conflictos, papelera e iconos PNG).
+
+### Verificación
+
+- [ ] Ejecutar `instalar.ps1` completo en una PC.
+- [ ] Probar el intercambio entre dos PCs y en un celular.
+- [ ] Probar la restauración de un respaldo.
+
+### Puesta en producción
+
+- [ ] Certificado de confianza en las PCs y celulares.
+- [ ] Copia de los respaldos fuera de la PC.
+- [ ] Aviso si el servicio o el respaldo fallan.
+- [ ] CSP: pasar de informe a bloqueo (`DJANGO_CSP_SOLO_INFORME=0`) con la consola del navegador limpia.
+- [ ] Capacitación y visto bueno del responsable de seguridad.
+
+### Datos (a cargo del área)
+
+- [ ] Categorías con sus días: sin ellos no salen las alertas de vencidos.
+- [ ] Columnas de cada perfil de intercambio.
+- [ ] Datos incompletos o dudosos de proyectos (sección 15 del diseño).
+
+### Por resolver
+
+- [ ] El diseño (D34) dice que los datos no públicos deben quedar en infraestructura del Estado. La PWA plantea mover archivos cifrados por WhatsApp: **consultar con Jurídica antes de usarlos con datos reales**.
+- [ ] `docs/diseno.md` sigue describiendo un solo servidor; falta registrar la decisión de usar tres PCs.
+
+### Opcional
+
+- [ ] Láminas en PDF para el mapa, numeración de proyectos y mapas por colores (línea «Salida cartográfica» del diseño).
+
 ## PWA de Licencias: estado y próximos pasos
 
 Revisión del **2026-12-26** sobre el commit `4095ca2`; correcciones del **2026-12-27**. Alcance y decisiones: [docs/plan_mvp_pwa_licencias.md](docs/plan_mvp_pwa_licencias.md).
