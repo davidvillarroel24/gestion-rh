@@ -386,7 +386,8 @@ def ficha_aop(request, pk):
     puede_editar = usuario.has_perm("licencias.change_aop")
     form = AOPForm(request.POST if request.method == "POST" and puede_editar else None, instance=aop, usuario=usuario)
     if request.method == "POST" and puede_editar and form.is_valid():
-        with transaction.atomic():
+        from .eventos import registrar_cambios
+        with registrar_cambios(aop.tramites.values_list("pk", flat=True), usuario):
             form.guardar_en(form.save(commit=False))
         messages.success(request, "Datos de la AOP guardados (valen para todos sus trámites).")
         return redirect("licencias:aop", aop.pk)

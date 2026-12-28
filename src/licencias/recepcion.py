@@ -44,13 +44,24 @@ def _persona(nombre):
 
 
 def _aop(nombre):
+    """(AOP con ese nombre, True si hubo que crearla)."""
     if not isinstance(nombre, str) or not nombre.strip():
         raise PendienteEvento("El evento no contiene un nombre de AOP válido.")
-    clave = normalizar(nombre)
-    return AOP.objects.filter(clave=clave, eliminado=False).first() or AOP.objects.create(nombre=nombre)
+    aop = AOP.objects.filter(clave=normalizar(nombre), eliminado=False).first()
+    return (aop, False) if aop else (AOP.objects.create(nombre=nombre), True)
 
 
-def _relaciones_aop(aop, campos):
+def _mismo_nombre(persona, nombre):
+    return bool(persona and isinstance(nombre, str) and normalizar(persona.nombre) == normalizar(nombre))
+
+
+def _relaciones_aop(aop, campos, *, conservar, solo_completar):
+    """Aplica los datos de la AOP y devuelve los que llegaron distintos y no se tocaron.
+
+    `conservar`: la AOP ya existía y el trámite recién se une a ella; lo que tiene no se borra ni se reemplaza.
+    `solo_completar`: el contacto puede ser otra persona; su teléfono y correo solo se llenan si están vacíos.
+    """
+    distintos = []
     if "municipios" in campos:
         nombres = campos["municipios"]
         if not isinstance(nombres, list) or not all(isinstance(nombre, str) for nombre in nombres):
@@ -61,32 +72,60 @@ def _relaciones_aop(aop, campos):
             if municipio is None:
                 raise PendienteEvento(f"No existe el municipio {nombre} en esta instalación.")
             municipios.append(municipio)
-        aop.municipios.set(municipios)
-    for campo, atributo in (("representante", "representante"), ("consultor", "consultor")):
+        actuales = set(aop.municipios.all()) if conservar else set()
+        if not actuales:
+            aop.municipios.set(municipios)
+        elif municipios and set(municipios) != actuales:
+            distintos.append("municipios")
+    for campo in ("representante", "consultor"):
         if campo in campos:
-            setattr(aop, atributo, _persona(campos[campo]))
-    if "telefono" in campos or "correo" in campos:
-        contacto = aop.consultor or aop.representante
-        if contacto:
-            if "telefono" in campos:
-                contacto.telefono = campos["telefono"] or ""
-            if "correo" in campos:
-                contacto.correo = campos["correo"] or ""
-            contacto.save(update_fields=[campo for campo in ("telefono", "correo") if campo in campos])
+            actual = getattr(aop, campo) if conservar else None
+            if actual is None:
+                setattr(aop, campo, _persona(campos[campo]))
+            elif campos[campo] and not _mismo_nombre(actual, campos[campo]):
+                distintos.append(campo)
+    # Como en el formulario: el teléfono es del consultor (o del representante) y el correo, del representante.
+    llega_contacto = campos.get("consultor") or campos.get("representante")
+    for campo, persona, nombre in (("telefono", aop.consultor or aop.representante, llega_contacto),
+                                   ("correo", aop.representante, campos.get("representante"))):
+        if campo not in campos or not persona or (conservar and not _mismo_nombre(persona, nombre)):
+            continue
+        nuevo, previo = campos[campo] or "", getattr(persona, campo)
+        if nuevo == previo:
+            continue
+        if solo_completar and previo:
+            if nuevo:
+                distintos.append(campo)
+            continue
+        setattr(persona, campo, nuevo)
+        persona.save(update_fields=[campo])
     aop.save()
+    return distintos
 
 
 def _asignar(tramite, campos, *, crear=False):
     campos = dict(campos)
+    conservar, se_une = False, crear
     if "aop" in campos:
-        tramite.aop = _aop(campos.pop("aop"))
+        anterior = tramite.aop if tramite.aop_id else None
+        aop, nueva = _aop(campos.pop("aop"))
+        se_une = anterior is None or anterior.pk != aop.pk
+        conservar = se_une and not nueva
+        if nueva and anterior:
+            # Cambio de nombre o paso a una AOP nueva: solo viaja lo que cambió; lo demás es lo que ya tenía.
+            aop.representante, aop.consultor = anterior.representante, anterior.consultor
+            aop.save()
+            aop.municipios.set(anterior.municipios.all())
+        tramite.aop = aop
     elif crear:
         raise PendienteEvento("No se puede crear el trámite hasta recibir el campo AOP.")
 
     aop_campos = {campo: campos.pop(campo) for campo in ("municipios", "representante", "consultor", "telefono", "correo")
                   if campo in campos}
+    distintos = []
     if aop_campos:
-        _relaciones_aop(tramite.aop, aop_campos)
+        solo_completar = se_une or bool({"representante", "consultor"} & set(aop_campos))
+        distintos = _relaciones_aop(tramite.aop, aop_campos, conservar=conservar, solo_completar=solo_completar)
 
     for campo, modelo in (("tipo_documento", TipoDocumentoAmbiental), ("tipo_ingreso", TipoIngreso), ("categoria", Categoria)):
         if campo in campos:
@@ -122,6 +161,9 @@ def _asignar(tramite, campos, *, crear=False):
         elif campo in texto and not isinstance(valor, str):
             raise ConflictoEvento(f"{campo} debe ser texto.")
         setattr(tramite, campo, valor)
+    if not distintos:
+        return ""
+    return "Se conservaron los datos locales; llegaron distintos: " + ", ".join(distintos) + "."
 
 
 def _estado(recibido, estado, detalle=""):
@@ -145,9 +187,9 @@ def _aplicar_evento(recibido, actor):
                 _estado(recibido, "CONFLICTO", "Ya existe el UUID global con valores distintos.")
             return
         tramite = Tramite(intercambio_id=recibido.registro_id)
-        _asignar(tramite, evento["despues"], crear=True)
+        nota = _asignar(tramite, evento["despues"], crear=True)
         tramite.save(registrar_intercambio=False)
-        _estado(recibido, "APLICADO")
+        _estado(recibido, "APLICADO", nota)
         return
 
     if tramite is None:
@@ -156,12 +198,14 @@ def _aplicar_evento(recibido, actor):
         raise ConflictoEvento("El trámite está en la papelera y no se editará automáticamente.")
     actual = instantanea_tramite(tramite)
     antes = evento["antes"]
-    divergentes = [campo for campo, valor in antes.items() if actual.get(campo) != valor]
+    # Si ya tiene el valor nuevo no hay conflicto (p. ej. otro trámite de la misma AOP ya lo trajo).
+    divergentes = [campo for campo, valor in antes.items()
+                   if actual.get(campo) not in (valor, evento["despues"].get(campo))]
     if divergentes:
         raise ConflictoEvento("El estado local difiere en: " + ", ".join(sorted(divergentes)) + ".")
-    _asignar(tramite, evento["despues"])
+    nota = _asignar(tramite, evento["despues"])
     tramite.save(intercambio_actor=actor, intercambio_antes=actual, registrar_intercambio=False)
-    _estado(recibido, "APLICADO")
+    _estado(recibido, "APLICADO", nota)
 
 
 def _procesar_evento(recibido, actor):
@@ -175,6 +219,16 @@ def _procesar_evento(recibido, actor):
         _estado(recibido, "CONFLICTO", str(error))
 
 
+def _reintentar_pendientes(actor):
+    """Lo que esperaba un alta o un valor de catálogo se vuelve a probar en cada importación."""
+    for pendiente in EventoIntercambioRecibido.objects.filter(estado="PENDIENTE").order_by("recibido_en", "id"):
+        try:
+            with transaction.atomic():
+                _procesar_evento(pendiente, actor)
+        except Exception as error:
+            _estado(pendiente, "CONFLICTO", f"No se pudo aplicar el evento: {error}")
+
+
 def _resumen(paquete):
     estados = {estado: paquete.eventos.filter(estado=estado).count() for estado, _ in EventoIntercambioRecibido.ESTADOS}
     return {"paquete_id": str(paquete.paquete_id), "eventos": paquete.eventos.count(), **{k.lower(): v for k, v in estados.items()}}
@@ -185,6 +239,7 @@ def aplicar_paquete(documento, *, usuario):
     paquete_id = UUID(documento["paquete_id"])
     previo = PaqueteIntercambioRecibido.objects.filter(paquete_id=paquete_id).first()
     if previo:
+        _reintentar_pendientes(usuario)
         return _resumen(previo), True
     origen = documento["origen"]
     acciones = {evento["tipo"] for evento in documento["eventos"]}
@@ -219,11 +274,7 @@ def aplicar_paquete(documento, *, usuario):
                           "estado": "CONFLICTO", "contenido": evento},
             )
             _estado(recibido, "CONFLICTO", f"No se pudo aplicar el evento: {error}")
-    # Una edición recibida antes de su creación se intenta de nuevo cuando esta llega.
-    ids = {evento["registro_id"] for evento in documento["eventos"] if evento["tipo"] == "CREADO"}
-    for pendiente in EventoIntercambioRecibido.objects.filter(registro_id__in=ids, estado="PENDIENTE").order_by("recibido_en"):
-        with transaction.atomic():
-            _procesar_evento(pendiente, usuario)
+    _reintentar_pendientes(usuario)
     resultado = _resumen(paquete)
     resultado["eventos"] = len(documento["eventos"])
     resultado["duplicado"] = duplicados

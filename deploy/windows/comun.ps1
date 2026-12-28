@@ -21,8 +21,77 @@ $SvcWeb    = 'GestionRH-web'      # waitress (Django)
 $SvcCaddy  = 'GestionRH-caddy'    # Caddy (HTTPS)
 $PuertoWeb = 8000                 # solo escucha en 127.0.0.1; desde la red se entra por Caddy (443)
 
-# --- PostgreSQL de esta PC: el 17 (puerto 5433) es el que tiene PostGIS ---
+# --- PostgreSQL 17 (con PostGIS). El puerto cambia de una PC a otra: ver Get-PuertoPostgres ---
 $PgBin     = 'C:\Program Files\PostgreSQL\17\bin'
+
+# --- Clave privada de intercambio de Licencias (una por PC, fuera del repositorio) ---
+$ClaveDir  = Join-Path $Raiz 'config'
+$ClaveLic  = Join-Path $ClaveDir 'licencias-clave-privada.pem'
+$SedesLic  = 'PLANTA-BAJA', 'PISO-4', 'PISO-3'
+
+# Puerto de PostgreSQL 17: lo anota su instalador en el registro; si no, está en postgresql.conf.
+function Get-PuertoPostgres {
+    $reg = Get-ItemProperty 'HKLM:\SOFTWARE\PostgreSQL\Services\postgresql-x64-17' -ErrorAction SilentlyContinue
+    if ($reg.Port) { return [int]$reg.Port }
+    $conf = Join-Path (Split-Path $PgBin) 'data\postgresql.conf'
+    $linea = Select-String -Path $conf -Pattern '^\s*port\s*=\s*(\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($linea) { return [int]$linea.Matches[0].Groups[1].Value }
+    throw 'No se pudo saber el puerto de PostgreSQL 17; indique -PgPuerto.'
+}
+
+# DLL de GDAL y GEOS: las de QGIS si está instalado; si no, las que PostGIS deja junto a PostgreSQL.
+function Find-LibreriasGeo {
+    $carpetas = Get-ChildItem "$env:ProgramFiles\QGIS*" -Directory -ErrorAction SilentlyContinue |
+        Sort-Object { [version]([regex]::Match($_.Name, '\d+(\.\d+)+').Value) } -Descending
+    foreach ($bin in @($carpetas | ForEach-Object { Join-Path $_.FullName 'bin' }) + $PgBin) {
+        $gdal = Get-ChildItem (Join-Path $bin '*gdal*.dll') -ErrorAction SilentlyContinue |
+            Where-Object Name -match '^(gdal|libgdal-)\d+\.dll$' | Sort-Object Name -Descending | Select-Object -First 1
+        $geos = 'geos_c.dll', 'libgeos_c.dll' | ForEach-Object { Join-Path $bin $_ } |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($gdal -and $geos) { return @{ Gdal = $gdal.FullName; Geos = $geos } }
+    }
+    throw 'No se encontraron GDAL ni GEOS: instale PostGIS para PostgreSQL 17 (o QGIS) y vuelva a correr.'
+}
+
+# Python para crear el entorno: el del .venv de desarrollo si existe; si no, el instalado (3.13 o 3.12).
+function Find-Python([string]$Origen) {
+    $cfg = Join-Path $Origen '.venv\pyvenv.cfg'
+    if (Test-Path $cfg) {
+        $base = ((Get-Content $cfg | Where-Object { $_ -match '^home\s*=' }) -split '=', 2)[1].Trim()
+        $exe = Join-Path $base 'python.exe'
+        if (Test-Path $exe) { return $exe }
+    }
+    foreach ($v in '3.13', '3.12') {
+        foreach ($raizReg in 'HKCU:', 'HKLM:') {
+            $reg = Get-ItemProperty "$raizReg\SOFTWARE\Python\PythonCore\$v\InstallPath" -ErrorAction SilentlyContinue
+            if ($reg.ExecutablePath -and (Test-Path $reg.ExecutablePath)) { return $reg.ExecutablePath }
+        }
+    }
+    throw 'No se encontró Python 3.13 ni 3.12; instálelo o indique -Python.'
+}
+
+# Pregunta la sede de esta PC.
+function Read-Sede {
+    Write-Host ''
+    Write-Host '¿En qué sede está esta PC?'
+    for ($i = 0; $i -lt $SedesLic.Count; $i++) { Write-Host "  $($i + 1). $($SedesLic[$i])" }
+    do { $n = (Read-Host "Número (1-$($SedesLic.Count))") -as [int] } until ($n -ge 1 -and $n -le $SedesLic.Count)
+    $SedesLic[$n - 1]
+}
+
+# Agrega al .env la identidad de Licencias que falte. Lo que ya está escrito no se cambia.
+function Add-IdentidadLicencias([string]$ruta, [string]$Sede) {
+    $actual = Read-ArchivoEnv $ruta
+    $nuevos = [ordered]@{
+        LICENCIAS_INSTANCIA_ID  = [guid]::NewGuid().ToString()
+        LICENCIAS_SEDE          = $Sede
+        LICENCIAS_CLAVE_PRIVADA = $ClaveLic
+    }
+    $lineas = @($nuevos.Keys | Where-Object { -not $actual[$_] } | ForEach-Object { "$_=$($nuevos[$_])" })
+    if (-not $lineas) { return }
+    $texto = [IO.File]::ReadAllText($ruta).TrimEnd()
+    Write-TextoUtf8 $ruta (($texto, '', '# Identidad de esta PC para el intercambio de Licencias', ($lineas -join "`r`n")) -join "`r`n")
+}
 
 function Test-Admin {
     ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(

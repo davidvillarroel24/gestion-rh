@@ -5,6 +5,7 @@ Todo lo que cambia entre la PC y el VPS viene de variables de entorno
 (deploy/.env + docker-compose); no hay archivos de settings separados.
 """
 
+import ctypes
 import os
 from pathlib import Path
 
@@ -161,13 +162,18 @@ if os.environ.get("GDAL_LIBRARY_PATH"):
     # que haya dejado otro programa en las variables globales (el instalador de
     # PostGIS para Windows deja PROJ_LIB con un proj.db más viejo -> "OGR failure").
     _raiz = Path(GDAL_LIBRARY_PATH).resolve().parents[1]
-    for _variables, _carpeta in (
-        (("PROJ_DATA", "PROJ_LIB"), _raiz / "share" / "proj"),
-        (("GDAL_DATA",), _raiz / "apps" / "gdal" / "share" / "gdal"),
+    # QGIS, el PostgreSQL con PostGIS y ArcGIS Pro guardan estos datos en carpetas distintas.
+    _arcgis = _raiz / "Resources" / "pedata" / "gdaldata"
+    for _variables, _carpetas in (
+        (("PROJ_DATA", "PROJ_LIB"), [_arcgis, _raiz / "share" / "proj", *sorted(_raiz.glob("share/contrib/postgis-*/proj"))]),
+        (("GDAL_DATA",), [_arcgis, _raiz / "apps" / "gdal" / "share" / "gdal", _raiz / "gdal-data"]),
     ):
-        if _carpeta.is_dir():
+        for _carpeta in [c for c in _carpetas if c.is_dir()][-1:]:
             for _variable in _variables:
                 os.environ[_variable] = str(_carpeta)
+                if os.name == "nt":
+                    # Las DLL de PostGIS usan msvcrt, que no ve los cambios de os.environ.
+                    ctypes.cdll.msvcrt._wputenv_s(_variable, str(_carpeta))
 if os.environ.get("GEOS_LIBRARY_PATH"):
     GEOS_LIBRARY_PATH = os.environ["GEOS_LIBRARY_PATH"]
 

@@ -9,12 +9,14 @@
     - Crea deploy\.env de producción (DEBUG apagado, secretos nuevos).
     - Crea la base y el usuario de PostgreSQL de producción (distintos de los de desarrollo).
     - Aplica migraciones, carga los límites territoriales y junta los archivos estáticos.
+    - Da a la PC su identidad para el intercambio de Licencias (sede, UUID y clave privada).
 
-    Se puede volver a correr: lo que ya existe no se toca (la base y el .env no se recrean).
+    Detecta solo el puerto de PostgreSQL, las DLL de GDAL/GEOS y Python.
+    Se puede volver a correr: lo que ya existe no se toca (la base, el .env y la clave no se recrean).
 
 .EXAMPLE
-    .\1-preparar.ps1                     # nombre de la PC e IP actual
-    .\1-preparar.ps1 -Nombre gestionrh.cochabamba.gob.bo -IP 10.10.4.25
+    .\1-preparar.ps1                     # pregunta la sede; nombre de la PC e IP actual
+    .\1-preparar.ps1 -Sede PISO-4 -Nombre gestionrh.cochabamba.gob.bo -IP 10.10.4.25
 #>
 param(
     # Nombre con el que se entrará. Por defecto, el nombre de esta PC.
@@ -23,26 +25,34 @@ param(
     [string]$IP,
     # Repositorio de origen (por defecto, la carpeta de desarrollo donde está este script).
     [string]$Origen = (Resolve-Path "$PSScriptRoot\..\..").Path,
-    # Python con el que se crea el entorno (por defecto, el mismo del .venv de desarrollo).
+    # Python con el que se crea el entorno (por defecto, el del .venv de desarrollo o el instalado).
     [string]$Python,
-    [int]$PgPuerto = 5433,
+    # Por defecto, el puerto en que esté instalado PostgreSQL 17.
+    [int]$PgPuerto,
     [string]$Base = 'gestionrh_prod',
-    [string]$UsuarioBase = 'gestionrh_prod'
+    [string]$UsuarioBase = 'gestionrh_prod',
+    # PLANTA-BAJA, PISO-4 o PISO-3. Si falta y la PC aún no la tiene, se pregunta.
+    [string]$Sede
 )
 
 . "$PSScriptRoot\comun.ps1"
 Assert-Admin
+if ($Sede -and $Sede -notin $SedesLic) { throw "La sede debe ser una de: $($SedesLic -join ', ')." }
+$sedeGuardada = (Read-ArchivoEnv $EnvProd)['LICENCIAS_SEDE']
+if ($sedeGuardada) {
+    if ($Sede -and $Sede -ne $sedeGuardada) { Write-Warning "Esta PC ya es $sedeGuardada; no se cambia (ver $EnvProd)." }
+    $Sede = $sedeGuardada
+} elseif (-not $Sede) {
+    $Sede = Read-Sede
+}
 
 Write-Paso 'Verificando requisitos'
 if (-not $IP) { $IP = Get-IPLocal }
 Write-Host "    Nombre: $($Nombre -join ', ')   IP: $IP"
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'No se encontró git.' }
-if (-not $Python) {
-    $cfg = Join-Path $Origen '.venv\pyvenv.cfg'
-    if (-not (Test-Path $cfg)) { throw "Indique -Python (no se encontró $cfg)." }
-    $home_ = ((Get-Content $cfg | Where-Object { $_ -match '^home\s*=' }) -split '=', 2)[1].Trim()
-    $Python = Join-Path $home_ 'python.exe'
-}
+if (-not $Python) { $Python = Find-Python $Origen }
+if (-not $PgPuerto) { $PgPuerto = Get-PuertoPostgres }
+Write-Host "    Sede: $Sede   PostgreSQL: puerto $PgPuerto"
 if (-not (Test-Path $Python)) { throw "No existe $Python" }
 $psql = Join-Path $PgBin 'psql.exe'
 if (-not (Test-Path $psql)) { throw "No existe $psql (ajuste `$PgBin en comun.ps1)." }
@@ -77,7 +87,10 @@ if (Test-Path $EnvProd) {
 } else {
     $dev = Read-ArchivoEnv (Join-Path $Origen 'deploy\.env')
     $gdal = $dev['GDAL_LIBRARY_PATH']; $geos = $dev['GEOS_LIBRARY_PATH']
-    if (-not $gdal -or -not (Test-Path $gdal)) { throw 'No se encontró GDAL_LIBRARY_PATH en el .env de desarrollo (QGIS).' }
+    if (-not $gdal -or -not (Test-Path $gdal) -or -not $geos -or -not (Test-Path $geos)) {
+        $geo = Find-LibreriasGeo
+        $gdal = $geo.Gdal; $geos = $geo.Geos
+    }
     $hosts   = @($Nombre) + $IP + '127.0.0.1' + 'localhost'
     $origins = (@($Nombre) + $IP | ForEach-Object { "https://$_" }) -join ','
     $texto = @"
@@ -100,7 +113,7 @@ DJANGO_CSP_SOLO_INFORME=1
 DJANGO_SESION_HORAS=12
 DJANGO_ACCESOS_MESES=12
 
-# GeoDjango en Windows: DLL de QGIS. Si se actualiza QGIS, corregir estas rutas.
+# GeoDjango en Windows: DLL de PostGIS o QGIS. Si se actualizan, corregir estas rutas.
 GDAL_LIBRARY_PATH=$gdal
 GEOS_LIBRARY_PATH=$geos
 "@
@@ -108,6 +121,7 @@ GEOS_LIBRARY_PATH=$geos
     $creado = $true
     Write-Host "    Creado: $EnvProd"
 }
+Add-IdentidadLicencias $EnvProd $Sede
 $envp = Read-ArchivoEnv $EnvProd
 
 Write-Paso "Base de datos $($envp['POSTGRES_DB']) en PostgreSQL (puerto $($envp['DB_PORT']))"
@@ -143,6 +157,18 @@ New-Item -ItemType Directory -Force $Media | Out-Null
 Invoke-Manage @('migrate', '--noinput')
 Invoke-Manage @('cargar_limites', '--si-vacio')
 Invoke-Manage @('collectstatic', '--noinput', '--verbosity', '0')
+
+Write-Paso 'Clave de intercambio de Licencias'
+if (Test-Path $envp['LICENCIAS_CLAVE_PRIVADA']) {
+    Write-Host '    Ya existe; no se cambia (los celulares y las otras sedes la conocen).'
+} else {
+    New-Item -ItemType Directory -Force (Split-Path $envp['LICENCIAS_CLAVE_PRIVADA']) | Out-Null
+    # Solo administradores y sistema; 2-servicios.ps1 da lectura al servicio web.
+    if (Test-Path $ClaveDir) {
+        Invoke-Programa icacls.exe @($ClaveDir, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '/Q')
+    }
+    Invoke-Manage @('generar_clave_intercambio')
+}
 
 Write-Paso 'Revisión de seguridad de Django (check --deploy)'
 Invoke-Manage @('check', '--deploy')

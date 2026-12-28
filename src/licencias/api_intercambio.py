@@ -58,9 +58,9 @@ def _sin_acceso_licencias(request):
 def _validar_documento(request, identidad_local, documento):
     if not isinstance(documento, dict) or not isinstance(documento.get("eventos"), list) or not documento["eventos"]:
         return None, JsonResponse({"error": "El paquete debe contener una lista no vacía de eventos."}, status=400)
-    acciones = {evento.get("tipo") for evento in documento["eventos"] if isinstance(evento, dict)}
-    if not acciones or acciones - {"CREADO", "EDITADO"} or len(acciones) != len(documento["eventos"]):
+    if not all(isinstance(e, dict) and e.get("tipo") in ("CREADO", "EDITADO") for e in documento["eventos"]):
         return None, JsonResponse({"error": "El tipo de evento no es válido."}, status=400)
+    acciones = {evento["tipo"] for evento in documento["eventos"]}
     operacion_por_accion = {"CREADO": "CREAR", "EDITADO": "EDITAR"}
     permisos = {}
     for accion in acciones:

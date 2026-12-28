@@ -4,7 +4,7 @@ Convierte una PC con Windows en el servidor del sistema dentro de la red de la G
 Todo arranca al encender la PC, sin que nadie inicie sesión.
 
 ```
-navegador ──HTTPS 443──> GestionRH-caddy ──> GestionRH-web (waitress, 127.0.0.1:8000) ──> PostgreSQL 17 (5433)
+navegador ──HTTPS 443──> GestionRH-caddy ──> GestionRH-web (waitress, 127.0.0.1:8000) ──> PostgreSQL 17
              (solo desde las redes autorizadas)
 ```
 
@@ -30,6 +30,12 @@ administrador. Los usuarios comunes de la PC no pueden leer ni cambiar `C:\Gesti
 - **Cuenta de administrador** de la PC: los pasos 1 y 2 la necesitan (después, el operador
   actualiza sin ella).
 - La contraseña del usuario `postgres` de PostgreSQL 17.
+- Instalados: Git, Python 3.13, y PostgreSQL 17 con **PostGIS**. QGIS no es obligatorio.
+- Internet durante la instalación (paquetes de Python, Caddy y NSSM).
+
+El instalador detecta el puerto de PostgreSQL, las DLL de GDAL/GEOS (QGIS o PostGIS) y Python.
+Pregunta la sede (`PLANTA-BAJA`, `PISO-4` o `PISO-3`; o con `-Sede`) y crea la identidad de
+Licencias de esa PC: UUID, sede y clave privada en `C:\GestionRH\config`.
 
 ## Instalación
 
@@ -40,7 +46,8 @@ desde la misma red, y quien tiene la sesión abierta queda como operador.
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-cd "D:\Gestion SDMAyRH\gestion-rh\deploy\windows"
+git clone https://github.com/davidvillarroel24/gestion-rh.git
+cd gestion-rh\deploy\windows
 .\instalar.ps1 -CopiarDatos     # sin -CopiarDatos: base vacía (luego createsuperuser)
 ```
 
@@ -92,7 +99,7 @@ Con el servicio detenido (`Stop-Service GestionRH-web`), como administrador:
 
 ```powershell
 $env:PGPASSWORD = '<POSTGRES_PASSWORD del .env de producción>'
-& 'C:\Program Files\PostgreSQL\17\bin\pg_restore.exe' -h 127.0.0.1 -p 5433 -U gestionrh_prod `
+& 'C:\Program Files\PostgreSQL\17\bin\pg_restore.exe' -h 127.0.0.1 -p <DB_PORT del .env> -U gestionrh_prod `
     -d gestionrh_prod --clean --if-exists --no-owner C:\GestionRH\respaldos\gestionrh_AAAAMMDD_HHMM.dump
 Expand-Archive C:\GestionRH\respaldos\media_AAAAMMDD_HHMM.zip C:\GestionRH\app\src\media -Force
 Start-Service GestionRH-web
@@ -100,10 +107,21 @@ Start-Service GestionRH-web
 
 Los avisos sobre la extensión `postgis` o `spatial_ref_sys` (son del superusuario) se pueden ignorar.
 
+## Varias sedes
+
+Las bases deben salir de **una misma copia** (cada trámite tiene un identificador que se
+conserva al copiar):
+
+1. En la PC que tiene los datos: `.\instalar.ps1 -CopiarDatos` y luego `.\respaldar.ps1`.
+2. En las otras: `.\instalar.ps1` (sin datos) y «Restaurar un respaldo» con esos archivos.
+
+El `.env` y la clave de cada PC son propios: no se copian. Los respaldos **no incluyen la clave**;
+si una PC se reinstala tendrá una nueva y habrá que volver a registrar ese destino en los celulares.
+
 ## A tener en cuenta
 
-- **QGIS**: GeoDjango usa sus DLL (`GDAL_LIBRARY_PATH` en el `.env`). Si se actualiza o desinstala
-  QGIS, corregir esas rutas o el sistema no arranca.
+- **GDAL/GEOS**: GeoDjango usa las DLL de QGIS o de PostGIS (`GDAL_LIBRARY_PATH` en el `.env`). Si
+  se actualiza o desinstala ese programa, corregir esas rutas o el sistema no arranca.
 - **La PC no debe apagarse** en horario de trabajo; el script quita la suspensión. Conviene una
   UPS y programar Windows Update fuera de horario.
 - **Respaldo fuera de la PC**: con `-CarpetaRed` en `2-servicios.ps1`. La tarea corre como SYSTEM,

@@ -347,13 +347,13 @@ class ReferenciaTramiteIntercambio(models.Model):
 
 
 class EventoIntercambioLicencias(models.Model):
-    """Evento de alta o ediciÃ³n del trÃ¡mite, conservado para sincronizaciÃ³n."""
+    """Evento de alta o edición del trámite, conservado para sincronización."""
 
-    ACCIONES = [("CREADO", "TrÃ¡mite creado"), ("EDITADO", "TrÃ¡mite editado")]
+    ACCIONES = [("CREADO", "Trámite creado"), ("EDITADO", "Trámite editado")]
     evento_id = models.UUIDField(default=uuid4, unique=True, editable=False)
     tramite = models.ForeignKey(Tramite, null=True, blank=True, on_delete=models.SET_NULL,
                                 related_name="eventos_intercambio")
-    registro_id = models.UUIDField(db_index=True, help_text="UUID global inmutable del trÃ¡mite.")
+    registro_id = models.UUIDField(db_index=True, help_text="UUID global inmutable del trámite.")
     tipo = models.CharField(max_length=10, choices=ACCIONES)
     ocurrido_en = models.DateTimeField(auto_now_add=True)
     antes = models.JSONField(null=True, blank=True)
@@ -369,7 +369,7 @@ class EventoIntercambioLicencias(models.Model):
         ordering = ["ocurrido_en", "id"]
 
     def __str__(self):
-        return f"{self.tipo} Â· {self.registro_id} Â· {self.evento_id}"
+        return f"{self.tipo} · {self.registro_id} · {self.evento_id}"
 
 
 class EventoIntercambioRecibido(models.Model):
@@ -391,7 +391,7 @@ class EventoIntercambioRecibido(models.Model):
         ordering = ["recibido_en", "id"]
 
     def __str__(self):
-        return f"{self.estado} Â· {self.registro_id} Â· {self.evento_id}"
+        return f"{self.estado} · {self.registro_id} · {self.evento_id}"
 
 
 class PaqueteIntercambioRecibido(models.Model):

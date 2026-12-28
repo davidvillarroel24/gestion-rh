@@ -55,14 +55,14 @@ def informacion_clave_publica():
 
 
 def huella_clave_publica(clave_publica_pem):
-    """Calcula la huella del formato DER normalizado de una clave RSA pÃºblica."""
+    """Calcula la huella del formato DER normalizado de una clave RSA pública."""
     try:
         pem = clave_publica_pem.encode("ascii") if isinstance(clave_publica_pem, str) else clave_publica_pem
         clave = serialization.load_pem_public_key(pem)
     except (ValueError, TypeError, AttributeError) as error:
-        raise ErrorCifrado("La clave pÃºblica del destino no es vÃ¡lida.") from error
+        raise ErrorCifrado("La clave pública del destino no es válida.") from error
     if not isinstance(clave, rsa.RSAPublicKey) or clave.key_size < 3072:
-        raise ErrorCifrado("La clave pÃºblica del destino debe ser RSA de 3072 bits o mÃ¡s.")
+        raise ErrorCifrado("La clave pública del destino debe ser RSA de 3072 bits o más.")
     der = clave.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     return hashlib.sha256(der).hexdigest()
 

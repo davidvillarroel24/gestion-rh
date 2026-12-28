@@ -67,7 +67,7 @@ class APIIntercambioTests(TestCase):
         worker = self.client.get("/licencias/sw.js")
         self.assertEqual(worker.status_code, 200)
         self.assertEqual(worker["Service-Worker-Allowed"], "/licencias/")
-        self.assertContains(worker, "licencias-shell-v1")
+        self.assertContains(worker, "licencias-shell-v2")
 
     def test_perfil_exige_sesion_y_acceso_a_licencias(self):
         url = "/licencias/api/intercambio/perfil/?operacion=CREAR"

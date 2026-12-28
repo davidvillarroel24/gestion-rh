@@ -1,10 +1,13 @@
 """Captura estados portables de trámites para el intercambio entre sedes."""
 
+from contextlib import contextmanager
 from datetime import date, datetime
 from uuid import UUID
 
 from django.conf import settings
-from .models import COLUMNAS_ESCRITURA, EventoIntercambioLicencias
+from django.db import transaction
+
+from .models import COLUMNAS_ESCRITURA, EventoIntercambioLicencias, Tramite
 
 
 def _nombre(obj):
@@ -82,3 +85,15 @@ def registrar_evento_tramite(tramite, *, anterior, actor=None, using="default"):
         sede_origen=sede,
         actor=actor,
     )
+
+
+@contextmanager
+def registrar_cambios(ids, actor):
+    """Anota los cambios de los trámites `ids` que no pasan por `Tramite.save()` (ficha de la AOP, revisión)."""
+    with transaction.atomic():
+        tramites = Tramite.objects.filter(pk__in=list(ids), eliminado=False).select_related(
+            "aop__representante", "aop__consultor", "tipo_documento", "tipo_ingreso", "categoria", "proyecto")
+        anteriores = {t.pk: instantanea_tramite(t) for t in tramites}
+        yield
+        for t in tramites.all():  # `.all()` vuelve a consultar la base
+            registrar_evento_tramite(t, anterior=anteriores[t.pk], actor=actor)

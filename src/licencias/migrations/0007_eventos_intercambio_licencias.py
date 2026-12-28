@@ -19,8 +19,8 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('evento_id', models.UUIDField(default=uuid.uuid4, editable=False, unique=True)),
-                ('registro_id', models.UUIDField(db_index=True, help_text='UUID global inmutable del trÃ¡mite.')),
-                ('tipo', models.CharField(choices=[('CREADO', 'TrÃ¡mite creado'), ('EDITADO', 'TrÃ¡mite editado')], max_length=10)),
+                ('registro_id', models.UUIDField(db_index=True, help_text='UUID global inmutable del trámite.')),
+                ('tipo', models.CharField(choices=[('CREADO', 'Trámite creado'), ('EDITADO', 'Trámite editado')], max_length=10)),
                 ('ocurrido_en', models.DateTimeField(auto_now_add=True)),
                 ('antes', models.JSONField(blank=True, null=True)),
                 ('despues', models.JSONField(default=dict)),

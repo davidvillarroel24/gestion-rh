@@ -1,4 +1,4 @@
-const CACHE = "licencias-shell-v1";
+const CACHE = "licencias-shell-v2";
 const ASSETS = [
   "/static/licencias/movil.css",
   "/static/licencias/movil.js",

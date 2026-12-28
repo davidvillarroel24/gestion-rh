@@ -189,13 +189,13 @@
     const archivo = archivoPaquete.files?.[0];
     if (!archivo) return;
     if (archivo.size > 3 * 1024 * 1024) {
-      estadoImportacion.textContent = "El archivo supera el lÃ­mite de 3 MB.";
+      estadoImportacion.textContent = "El archivo supera el límite de 3 MB.";
       return;
     }
-    if (!window.confirm(`Se enviarÃ¡ ${archivo.name} al servidor de esta sede para descifrarlo y aplicar los eventos permitidos. Â¿Continuar?`)) return;
+    if (!window.confirm(`Se enviará ${archivo.name} al servidor de esta sede para descifrarlo y aplicar los eventos permitidos. ¿Continuar?`)) return;
     const boton = importarPaquete.querySelector("button[type=submit]");
     boton.disabled = true;
-    estadoImportacion.textContent = "Enviando y validando el paqueteâ€¦";
+    estadoImportacion.textContent = "Enviando y validando el paquete…";
     try {
       const respuesta = await fetch(app.dataset.apiAplicarCifrado, {
         method: "POST",
