@@ -30,6 +30,19 @@
   </form>
 </section>
 
+<section class="tarjeta-seccion">
+  <h2>Licencias aprobadas</h2>
+  <p class="tenue">La planilla «LICENCIAS APROBADAS GESTIÓN …» (hoja «Expedientes»: Tipo de Licencia, AOP, Municipio, Sector,
+    Longitud/Latitud UTM, Código de Licencia, Fecha de emisión). Cada licencia se vincula a su AOP y trámite, la AOP queda ubicada
+    en el mapa y lo dudoso queda «por revisar» con prioridad Alta, Media o Baja. Antes de guardar se muestra todo.</p>
+  <form method="post" enctype="multipart/form-data" class="form-subir">
+    {% csrf_token %}
+    <input type="hidden" name="tipo" value="aprobadas">
+    <input type="file" name="archivo" accept=".xlsx,.xlsm" required>
+    <button class="boton" type="submit">Subir y revisar</button>
+  </form>
+</section>
+
 {% if hay_proceso %}<meta http-equiv="refresh" content="10">{% endif %}
 <section class="tarjeta-seccion">
   <h2>Cargas</h2>
@@ -43,10 +56,10 @@
       <tr>
         <td>{{ imp.creada_en|date:"d/m/Y H:i" }}</td>
         <td>{{ imp.usuario }}</td>
-        <td>{% if imp.opciones.origen == "pegado" %}Pegado en la tabla{% else %}Planilla{% endif %}</td>
+        <td>{% if imp.opciones.origen == "pegado" %}Pegado en la tabla{% elif imp.opciones.origen == "aprobadas" %}Licencias aprobadas{% else %}Planilla{% endif %}</td>
         <td>{{ imp.nombre_archivo }}</td>
-        <td>{{ imp.resumen.creados|default:"—" }}</td>
-        <td>{% if imp.proceso %}<strong>{{ imp.proceso|capfirst }}…</strong>{% else %}{{ imp.get_estado_display }}{% if imp.opciones.error %} <span class="error" title="{{ imp.opciones.error }}">(falló)</span>{% endif %}{% endif %}</td>
+        <td>{{ imp.resumen.creados|default:"—" }}{% if imp.resumen.actualizados %} <small class="tenue">(+{{ imp.resumen.actualizados }} completados)</small>{% endif %}</td>
+        <td>{% if imp.proceso %}<strong>{{ imp.proceso|capfirst }}…</strong>{% else %}{{ imp.get_estado_display }}{% if imp.opciones.reversion and imp.estado == "revertida" %}<br><small class="tenue">Motivo: {{ imp.opciones.reversion.motivo }} ({{ imp.opciones.reversion.usuario }})</small>{% endif %}{% if imp.opciones.error %} <span class="error" title="{{ imp.opciones.error }}">(falló)</span>{% endif %}{% endif %}</td>
         <td class="acciones-carga">
           {% if imp.proceso %}
             <a class="boton secundario" href="{% url 'licencias:importacion' imp.pk %}">Ver</a>
@@ -57,6 +70,7 @@
           {% elif imp.estado == "aplicada" %}
             {% if imp.destino == "licencias:planilla" %}<a class="boton secundario" href="{% url 'licencias:importacion' imp.pk %}">Otra hoja</a>{% endif %}
             <form method="post" action="{% url 'licencias:revertir_importacion' imp.pk %}" class="en-linea">{% csrf_token %}
+              <input name="motivo" required maxlength="200" placeholder="Motivo" aria-label="Motivo para revertir">
               <button class="boton secundario" type="submit" data-confirmar="¿Revertir esta carga? Se quitarán los trámites que creó.">Revertir</button></form>
           {% endif %}
         </td>

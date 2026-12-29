@@ -13,9 +13,10 @@
 <div class="cabecera-licencias">
   <h1>Licencias ambientales</h1>
   <div class="acciones-licencias">
-    <a class="boton secundario" href="{% url 'licencias:movil' %}">Vista móvil instalable</a>
     {% if perms.licencias.add_tramite %}<a class="boton secundario" href="{% url 'licencias:nuevo' %}" title="Formulario completo, con todos los campos">Formulario</a>{% endif %}
     <a class="boton secundario" href="{% url 'licencias:alertas' %}" title="Vencidos, por vencer y documentos anuales no presentados">Alertas</a>
+    <a class="boton secundario" href="{% url 'licencias:mapa' %}" title="AOP con ubicación, por tipo de licencia">Mapa</a>
+    <a class="boton secundario" href="{% url 'licencias:carpetas' %}" title="Carpetas fuera de biblioteca y movimientos">Carpetas</a>
     <a class="boton secundario" href="{% url 'licencias:excel' %}?{{ parametros }}" title="Lo filtrado, con las columnas visibles">Descargar Excel</a>
     {% if administra_licencias %}
       <a class="boton secundario" href="{% url 'licencias:importar' %}" title="Subir una planilla (Access / Excel), ver y revertir cargas">Importar</a>
@@ -73,6 +74,9 @@
       <datalist id="lista-tecnicos">{% for t in tecnicos %}<option value="{{ t }}">{% endfor %}</datalist>{% endif %}
     {% if puede.legal %}<label>Legal<input name="legal" list="lista-legales" value="{{ filtros.legal }}"></label>
       <datalist id="lista-legales">{% for t in legales %}<option value="{{ t }}">{% endfor %}</datalist>{% endif %}
+    <label>Entrega<select name="entrega"><option value="">Todos</option>
+      <option value="en_curso" {% if filtros.entrega == "en_curso" %}selected{% endif %}>En curso</option>
+      <option value="entregado" {% if filtros.entrega == "entregado" %}selected{% endif %}>Entregado al cliente</option></select></label>
     <label>Año<input type="number" name="anio" min="1990" max="2100" value="{{ filtros.anio }}"></label>
     <label>Desde<input type="date" name="desde" value="{{ filtros.desde }}"></label>
     <label>Hasta<input type="date" name="hasta" value="{{ filtros.hasta }}"></label>

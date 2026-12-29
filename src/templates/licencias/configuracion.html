@@ -11,7 +11,9 @@
 {% block pagina %}
 <p class="migas"><a class="volver" href="{% url 'licencias:inicio' %}">← Licencias</a></p>
 <h1>Configuración de licencias</h1>
-<p class="tenue">Todo lo que el área define y corrige: categorías con sus días, tipos de documento, tipos de ingreso, feriados y los permisos de columnas del funcionario y de intercambio PWA.</p>
+<p class="tenue">Las listas que el área define y corrige (categorías, tipos de documento, tipos de ingreso) y las columnas que ve el
+  funcionario. Los días de cada categoría, la periodicidad de los documentos, los feriados y el plazo de préstamo de carpetas
+  están en <a href="{% url 'licencias:plazos' %}">Plazos y alertas</a>.</p>
 
 <nav class="pestanas-proyecto" aria-label="Secciones de la configuración">
   {% for clave, nombre in secciones %}
@@ -26,8 +28,6 @@
 
     {% if form %}
       {% if form.non_field_errors %}<p class="mensaje error">{{ form.non_field_errors|join:" " }}</p>{% endif %}
-      <label>{{ form.dias_aviso.label }}{{ form.dias_aviso }}<small class="tenue">{{ form.dias_aviso.help_text }}</small>
-        {% for e in form.dias_aviso.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>
       <fieldset class="columnas-funcionario">
         <legend>{{ form.columnas_funcionario.label }}</legend>
         <small class="tenue">{{ form.columnas_funcionario.help_text }}</small>

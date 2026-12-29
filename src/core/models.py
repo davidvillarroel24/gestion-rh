@@ -193,11 +193,13 @@ class Acceso(models.Model):
     INGRESO, SALIDA, FALLIDO = "ingreso", "salida", "fallido"
     CAMBIO_CLAVE, CLAVE_RESTABLECIDA, SESION_CERRADA = "cambio_clave", "clave_restablecida", "sesion_cerrada"
     DOS_PASOS_ACTIVADO, DOS_PASOS_DESACTIVADO = "dos_pasos_on", "dos_pasos_off"
+    CUENTA_DESACTIVADA, CUENTA_REACTIVADA = "cuenta_desactivada", "cuenta_reactivada"
     EVENTOS = [(INGRESO, "Ingreso"), (SALIDA, "Salida"), (FALLIDO, "Intento fallido"),
                (CAMBIO_CLAVE, "Cambió su contraseña"), (CLAVE_RESTABLECIDA, "Contraseña restablecida"),
                (SESION_CERRADA, "Sesión cerrada por un administrador"),
                (DOS_PASOS_ACTIVADO, "Activó la verificación en dos pasos"),
-               (DOS_PASOS_DESACTIVADO, "Desactivó la verificación en dos pasos")]
+               (DOS_PASOS_DESACTIVADO, "Desactivó la verificación en dos pasos"),
+               (CUENTA_DESACTIVADA, "Cuenta desactivada"), (CUENTA_REACTIVADA, "Cuenta reactivada")]
 
     fecha = models.DateTimeField(auto_now_add=True, db_index=True)
     evento = models.CharField(max_length=20, choices=EVENTOS)
@@ -209,6 +211,7 @@ class Acceso(models.Model):
     ip = models.GenericIPAddressField(null=True, blank=True)
     navegador = models.CharField(max_length=300, blank=True)
     sesion = models.CharField(max_length=40, blank=True, db_index=True)
+    motivo = models.CharField(max_length=300, blank=True, help_text="Por qué se desactivó o reactivó la cuenta (D41).")
 
     class Meta:
         verbose_name = "acceso"

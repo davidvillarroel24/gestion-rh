@@ -32,7 +32,7 @@ def es_administrador(usuario):
     return usuario.is_authenticated and (usuario.is_superuser or roles.ADMINISTRADOR in nombres_de_roles(usuario))
 
 
-ROLES_LICENCIAS = {roles.FUNCIONARIO_LICENCIAS, roles.ADMIN_LICENCIAS}
+ROLES_LICENCIAS = {roles.FUNCIONARIO_LICENCIAS, roles.DIRECTOR_LICENCIAS, roles.ADMIN_LICENCIAS}
 ROLES_PROYECTOS = {roles.ADMINISTRADOR, roles.TECNICO, roles.ENCARGADO_MUNICIPAL, roles.CONSULTA}
 
 
@@ -44,6 +44,16 @@ def ve_licencias(usuario):
 def administra_licencias(usuario):
     """Ve todas las columnas, la papelera y edita la configuración del módulo."""
     return usuario.is_authenticated and (usuario.is_superuser or roles.ADMIN_LICENCIAS in nombres_de_roles(usuario))
+
+
+def es_director_licencias(usuario):
+    """Director de licencias (D40): solo lectura e informes."""
+    return usuario.is_authenticated and roles.DIRECTOR_LICENCIAS in nombres_de_roles(usuario)
+
+
+def ve_todas_columnas_licencias(usuario):
+    """El Administrador y el Director ven todas las columnas; el funcionario, las que le habilitan."""
+    return administra_licencias(usuario) or es_director_licencias(usuario)
 
 
 def ve_proyectos(usuario):

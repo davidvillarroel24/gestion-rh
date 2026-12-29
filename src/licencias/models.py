@@ -12,12 +12,11 @@ trámites en circulación del área de Fiscalización. No se generan licencias.
 """
 
 
-from uuid import uuid4
 
 from django.conf import settings
-from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.contrib.gis.db import models as gis
+from django.db import models
 from simple_history.models import HistoricalRecords
 
 from core.models import Catalogo, Persona
@@ -33,6 +32,7 @@ class TipoDocumentoAmbiental(Catalogo):
     sigla = models.CharField(max_length=30, blank=True)
     periodicidad = models.CharField(max_length=10, choices=PERIODICIDADES, default=NINGUNA,
                                     help_text="Anual: la AOP debe presentarlo cada gestión (alerta si falta).")
+    base_legal = models.TextField("base legal", blank=True, help_text="Norma y artículo que fijan la periodicidad.")
     es_consulta_categoria = models.BooleanField("es consulta de categoría", default=False,
                                                 help_text="Sus trámites se muestran en la pestaña «Consultas de categoría».")
 
@@ -54,6 +54,9 @@ class Categoria(Catalogo):
                                        help_text="Sin sábados, domingos ni feriados (ver Feriados).")
     es_final = models.BooleanField("es final", default=False,
                                    help_text="El trámite terminó (no cuenta como pendiente).")
+    dias_aviso = models.PositiveIntegerField("días de aviso", null=True, blank=True,
+                                             help_text="Cuántos días antes avisar «por vencer». Vacío = el general.")
+    base_legal = models.TextField("base legal", blank=True, help_text="Norma y artículo que fijan el plazo.")
 
     class Meta(Catalogo.Meta):
         verbose_name = "categoría"
@@ -68,6 +71,14 @@ class TipoIngreso(Catalogo):
         verbose_name_plural = "tipos de ingreso"
 
 
+class Sector(Catalogo):
+    """Sector de la actividad (urbanismo y vivienda, saneamiento básico, minero…), D45."""
+
+    class Meta(Catalogo.Meta):
+        verbose_name = "sector"
+        verbose_name_plural = "sectores"
+
+
 class AOP(models.Model):
     """Actividad, obra o proyecto que presenta los documentos ambientales."""
 
@@ -78,6 +89,9 @@ class AOP(models.Model):
     representante = models.ForeignKey(Persona, on_delete=models.PROTECT, null=True, blank=True, related_name="+",
                                       verbose_name="representante legal")
     consultor = models.ForeignKey(Persona, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    sector = models.ForeignKey(Sector, on_delete=models.PROTECT, null=True, blank=True, related_name="aops")
+    ubicacion = gis.PointField("ubicación", srid=4326, null=True, blank=True,
+                               help_text="Punto de la actividad para el mapa de licencias (D43).")
     eliminado = models.BooleanField(default=False)
     creado_en = models.DateTimeField(auto_now_add=True)
 
@@ -97,11 +111,12 @@ class AOP(models.Model):
         super().save(*args, **kwargs)
 
 
+PRIORIDADES = [("alta", "Alta"), ("media", "Media"), ("baja", "Baja")]
+ORDEN_PRIORIDAD = {"alta": 0, "media": 1, "baja": 2}
+
+
 class Tramite(models.Model):
     # Dos números (D32): el id interno no cambia nunca; el «número» del folder se corrige y puede repetirse.
-    # `intercambio_id` identifica el trámite entre bases; no sustituye al PK local.
-    intercambio_id = models.UUIDField(default=uuid4, unique=True, editable=False,
-                                     help_text="Identificador global estable; se conserva al intercambiar entre sedes.")
     numero = models.CharField("número", max_length=40, blank=True, help_text="Número del folder (editable).")
     numero_asignado = models.CharField("número asignado", max_length=100, blank=True)
     aop = models.ForeignKey(AOP, on_delete=models.PROTECT, related_name="tramites", verbose_name="AOP")
@@ -118,12 +133,18 @@ class Tramite(models.Model):
                                   verbose_name="categoría / resultado")
     fecha_resultado = models.DateField("fecha del resultado", null=True, blank=True,
                                        help_text="Elaboración de la nota o licencia.")
-    entregado = models.BooleanField(default=False)
+    codigo_licencia = models.CharField("código de licencia", max_length=200, blank=True,
+                                       help_text="Número de la licencia emitida (ej. N° 030101-11/SDMAyRH-PPM-PASA FNCA-3105 CD-001/2026).")
+    entregado = models.BooleanField("entregado al cliente", default=False,
+                                    help_text="Sin marcar = el trámite sigue en curso.")
     fecha_recepcion = models.DateField("fecha de recepción", null=True, blank=True)
     nro_recepcion = models.CharField("n.º de recepción", max_length=40, blank=True)
     observaciones = models.TextField(blank=True)
     proyecto = models.ForeignKey("proyectos.Proyecto", on_delete=models.SET_NULL, null=True, blank=True,
                                  related_name="tramites", help_text="Opcional: un proyecto puede tener muchos trámites.")
+    revisar_prioridad = models.CharField("por revisar", max_length=5, choices=PRIORIDADES, blank=True,
+                                         help_text="Vacío = no hay nada que revisar.")
+    revisar_motivo = models.TextField("qué revisar", blank=True)
     texto_original = models.JSONField(default=dict, blank=True, editable=False,
                                       help_text="Valores tal como se escribieron (importación, grilla o migración).")
     registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
@@ -141,25 +162,6 @@ class Tramite(models.Model):
 
     def __str__(self):
         return f"{self.numero or f'#{self.pk}'} – {self.aop}"
-
-    def save(self, *args, **kwargs):
-        # La identidad global se asigna al crear y no se puede cambiar después.
-        actor = kwargs.pop("intercambio_actor", None)
-        instantanea_anterior = kwargs.pop("intercambio_antes", None)
-        registrar_intercambio = kwargs.pop("registrar_intercambio", True)
-        using = kwargs.get("using") or self._state.db or "default"
-        anterior = instantanea_anterior
-        if self.pk:
-            previo = type(self).objects.using(using).filter(pk=self.pk).first()
-            if previo and instantanea_anterior is None:
-                self.intercambio_id = previo.intercambio_id
-                from .eventos import instantanea_tramite
-                anterior = instantanea_tramite(previo)
-        with transaction.atomic(using=using):
-            super().save(*args, **kwargs)
-            if registrar_intercambio:
-                from .eventos import registrar_evento_tramite
-                registrar_evento_tramite(self, anterior=anterior, actor=actor, using=using)
 
     def clean(self):
         if self.fecha_presentacion and self.fecha_resultado and self.fecha_resultado < self.fecha_presentacion:
@@ -199,6 +201,8 @@ class Feriado(models.Model):
     fecha = models.DateField(unique=True)
     nombre = models.CharField(max_length=100)
 
+    history = HistoricalRecords()
+
     class Meta:
         verbose_name = "feriado"
         verbose_name_plural = "feriados"
@@ -211,13 +215,15 @@ class Feriado(models.Model):
 # Columnas de la tabla principal (clave, título). Las que ve el funcionario son configurables.
 COLUMNAS = [
     ("id", "ID"), ("numero", "Número"), ("municipios", "Municipio"), ("numero_asignado", "Número asignado"),
-    ("fecha_presentacion", "Fecha de presentación"), ("mes", "Mes"), ("anio", "Año"), ("aop", "AOP"),
+    ("fecha_presentacion", "Fecha de presentación"), ("mes", "Mes"), ("anio", "Año"), ("aop", "AOP"), ("sector", "Sector"),
     ("tipo_documento", "Tipo de documento"), ("gestion_documento", "Gestión del documento"),
     ("representante", "Representante legal"), ("consultor", "Consultor"), ("telefono", "Teléfono"), ("correo", "Correo del representante"),
     ("tipo_ingreso", "Tipo de ingreso"), ("tecnico", "Técnico"), ("legal", "Legal"),
-    ("categoria", "Categoría / resultado"), ("fecha_resultado", "Fecha del resultado"), ("entregado", "Entregado"),
+    ("categoria", "Categoría / resultado"), ("fecha_resultado", "Fecha del resultado"), ("codigo_licencia", "Código de licencia"),
+    ("entregado", "Entrega al cliente"),
     ("fecha_recepcion", "Fecha de recepción"), ("nro_recepcion", "N.º de recepción"), ("vencimiento", "Vence"),
     ("observaciones", "Observaciones"), ("proyecto", "Proyecto"), ("registrado_por", "Registrado por"),
+    ("revisar_prioridad", "Por revisar"),
 ]
 # Las mismas que el «Funcionario» veía en la app de Apps Script (sin técnico, legal, resultado ni firma).
 COLUMNAS_FUNCIONARIO_INICIALES = ["id", "numero", "municipios", "numero_asignado", "fecha_presentacion", "mes", "anio",
@@ -234,6 +240,10 @@ class ConfiguracionLicencias(models.Model):
     dias_aviso = models.PositiveIntegerField("días de aviso", default=5,
                                              help_text="Cuántos días antes del vencimiento se avisa «por vencer».")
     columnas_funcionario = models.JSONField("columnas que ve el funcionario", default=_columnas_iniciales)
+    dias_prestamo = models.PositiveIntegerField("días de préstamo de carpetas", default=15,
+                                                help_text="Pasados estos días calendario, la carpeta prestada aparece en Alertas.")
+    base_legal_prestamo = models.TextField("base legal del préstamo", blank=True,
+                                           help_text="Reglamento o instructivo que fija el plazo de préstamo.")
 
     history = HistoricalRecords()
 
@@ -260,155 +270,46 @@ class PreferenciaColumnas(models.Model):
         verbose_name_plural = "columnas elegidas"
 
 
-class PerfilIntercambioLicencias(models.Model):
-    """Columnas que un rol puede recibir o modificar en una sede y operación.
+class PrestamoCarpeta(models.Model):
+    """Préstamo y devolución de la carpeta de una AOP (D44, «Hoja de registro de biblioteca»)."""
 
-    Sin un perfil explícito, el intercambio queda denegado. Las columnas visibles
-    en la tabla de oficina (`ConfiguracionLicencias`) no autorizan por sí solas
-    la descarga o edición desde la PWA.
-    """
+    TECNICO, LEGAL = "tecnico", "legal"
+    TIPOS = [(TECNICO, "Técnico"), (LEGAL, "Legal")]
 
-    SEDES = [
-        ("PLANTA-BAJA", "Planta baja"),
-        ("PISO-4", "Piso 4"),
-        ("PISO-3", "Piso 3"),
-    ]
-    OPERACIONES = [
-        ("CONSULTAR", "Consultar trámites"),
-        ("CREAR", "Crear trámite"),
-        ("EDITAR", "Editar trámite"),
-    ]
+    aop = models.ForeignKey(AOP, on_delete=models.PROTECT, related_name="prestamos", verbose_name="AOP")
+    fecha_prestamo = models.DateField("fecha de préstamo")
+    solicitante = models.CharField(max_length=150, help_text="Quién se lleva la carpeta.")
+    tipo = models.CharField(max_length=7, choices=TIPOS, default=TECNICO)
+    motivo = models.CharField(max_length=300, blank=True)
+    ci_ce_informe = models.CharField("CI/CE (informe)", max_length=100, blank=True,
+                                     help_text="Número de la comunicación interna o externa, o del informe.")
+    fecha_devolucion = models.DateField("fecha de devolución", null=True, blank=True,
+                                        help_text="Vacía mientras la carpeta está fuera de la biblioteca.")
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="prestamos_registrados")
+    recibido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="prestamos_recibidos")
+    creado_en = models.DateTimeField(auto_now_add=True)
 
-    rol = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="perfiles_intercambio_licencias")
-    sede = models.CharField(max_length=20, choices=SEDES)
-    operacion = models.CharField(max_length=20, choices=OPERACIONES)
-    columnas_lectura = models.JSONField(default=list, help_text="Campos cuyos valores se pueden entregar al dispositivo.")
-    columnas_escritura = models.JSONField(default=list, help_text="Campos que esta operación puede crear o modificar.")
-    activa = models.BooleanField(default=True)
-    actualizado_en = models.DateTimeField(auto_now=True)
     history = HistoricalRecords()
 
     class Meta:
-        verbose_name = "perfil de intercambio de licencias"
-        verbose_name_plural = "perfiles de intercambio de licencias"
-        constraints = [models.UniqueConstraint(fields=["rol", "sede", "operacion"],
-                                               name="licencias_perfil_intercambio_unico")]
-        ordering = ["sede", "operacion", "rol__name"]
+        verbose_name = "préstamo de carpeta"
+        verbose_name_plural = "préstamos de carpetas"
+        ordering = ["-fecha_prestamo", "-id"]
+        constraints = [models.UniqueConstraint(fields=["aop"], condition=models.Q(fecha_devolucion__isnull=True),
+                                               name="una_carpeta_prestada_a_la_vez")]
 
     def __str__(self):
-        return f"{self.rol} · {self.get_sede_display()} · {self.get_operacion_display()}"
+        return f"{self.aop} → {self.solicitante} ({self.fecha_prestamo:%d/%m/%Y})"
+
+    @property
+    def fuera(self):
+        return self.fecha_devolucion is None
+
+    def dias_fuera(self, hoy=None):
+        from datetime import date
+        return ((self.fecha_devolucion or hoy or date.today()) - self.fecha_prestamo).days
 
     def clean(self):
-        super().clean()
-        validas = {campo for campo, _ in COLUMNAS}
-        escribibles = COLUMNAS_ESCRITURA
-        lectura = set(self.columnas_lectura or [])
-        escritura = set(self.columnas_escritura or [])
-        errores = {}
-        if lectura - validas:
-            errores["columnas_lectura"] = "Hay columnas que no existen en la tabla de Licencias."
-        if escritura - escribibles:
-            errores["columnas_escritura"] = "La operación intenta modificar columnas calculadas o de sistema."
-        if escritura - lectura:
-            errores["columnas_escritura"] = "Toda columna editable también debe estar autorizada para lectura."
-        if errores:
-            raise ValidationError(errores)
-
-
-COLUMNAS_ESCRITURA = {
-    "numero", "numero_asignado", "fecha_presentacion", "aop", "municipios",
-    "tipo_documento", "gestion_documento", "representante", "consultor", "telefono",
-    "correo", "tipo_ingreso", "tecnico", "legal", "categoria", "fecha_resultado",
-    "entregado", "fecha_recepcion", "nro_recepcion", "observaciones", "proyecto",
-}
-
-
-class ReferenciaTramiteIntercambio(models.Model):
-    """Relaciona el trámite local con su ID en otra instalación.
-
-    Piso 4 guarda aquí el ID original de Planta baja al importar un trámite,
-    para dirigir el paquete de seguimiento de vuelta al registro correcto.
-    """
-
-    tramite = models.ForeignKey(Tramite, on_delete=models.CASCADE, related_name="referencias_intercambio")
-    instancia_externa = models.UUIDField()
-    sede_externa = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.SEDES)
-    id_externo = models.PositiveBigIntegerField()
-    creado_en = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        verbose_name = "referencia externa de trámite"
-        verbose_name_plural = "referencias externas de trámites"
-        constraints = [models.UniqueConstraint(fields=["instancia_externa", "id_externo"],
-                                               name="licencias_referencia_externa_unica")]
-
-    def __str__(self):
-        return f"{self.sede_externa}:{self.id_externo} → {self.tramite_id}"
-
-
-class EventoIntercambioLicencias(models.Model):
-    """Evento de alta o edición del trámite, conservado para sincronización."""
-
-    ACCIONES = [("CREADO", "Trámite creado"), ("EDITADO", "Trámite editado")]
-    evento_id = models.UUIDField(default=uuid4, unique=True, editable=False)
-    tramite = models.ForeignKey(Tramite, null=True, blank=True, on_delete=models.SET_NULL,
-                                related_name="eventos_intercambio")
-    registro_id = models.UUIDField(db_index=True, help_text="UUID global inmutable del trámite.")
-    tipo = models.CharField(max_length=10, choices=ACCIONES)
-    ocurrido_en = models.DateTimeField(auto_now_add=True)
-    antes = models.JSONField(null=True, blank=True)
-    despues = models.JSONField(default=dict)
-    instancia_origen = models.UUIDField(null=True, blank=True)
-    sede_origen = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.SEDES, blank=True)
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
-                              related_name="eventos_intercambio_licencias")
-
-    class Meta:
-        verbose_name = "evento de intercambio de Licencias"
-        verbose_name_plural = "eventos de intercambio de Licencias"
-        ordering = ["ocurrido_en", "id"]
-
-    def __str__(self):
-        return f"{self.tipo} · {self.registro_id} · {self.evento_id}"
-
-
-class EventoIntercambioRecibido(models.Model):
-    """Idempotencia y resultado individual de cada evento remoto recibido."""
-
-    ESTADOS = [("APLICADO", "Aplicado"), ("PENDIENTE", "Pendiente"), ("CONFLICTO", "Conflicto")]
-    evento_id = models.UUIDField(unique=True)
-    paquete = models.ForeignKey("PaqueteIntercambioRecibido", on_delete=models.PROTECT, related_name="eventos")
-    registro_id = models.UUIDField(db_index=True)
-    estado = models.CharField(max_length=12, choices=ESTADOS)
-    contenido = models.JSONField(default=dict)
-    detalle = models.TextField(blank=True)
-    recibido_en = models.DateTimeField(auto_now_add=True)
-    resuelto_en = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        verbose_name = "evento remoto de Licencias"
-        verbose_name_plural = "eventos remotos de Licencias"
-        ordering = ["recibido_en", "id"]
-
-    def __str__(self):
-        return f"{self.estado} · {self.registro_id} · {self.evento_id}"
-
-
-class PaqueteIntercambioRecibido(models.Model):
-    """Marca paquetes procesados y conserva el resultado de auditoría."""
-
-    paquete_id = models.UUIDField(unique=True)
-    instancia_origen = models.UUIDField()
-    sede_origen = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.SEDES)
-    operacion = models.CharField(max_length=20, choices=PerfilIntercambioLicencias.OPERACIONES)
-    importado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="paquetes_licencias")
-    recibido_en = models.DateTimeField(auto_now_add=True)
-    resultado = models.JSONField(default=dict)
-
-    class Meta:
-        verbose_name = "paquete de Licencias recibido"
-        verbose_name_plural = "paquetes de Licencias recibidos"
-        ordering = ["-recibido_en"]
-
-    def __str__(self):
-        return f"{self.paquete_id} · {self.get_sede_origen_display()} · {self.get_operacion_display()}"
+        if self.fecha_devolucion and self.fecha_devolucion < self.fecha_prestamo:
+            raise ValidationError({"fecha_devolucion": "La devolución no puede ser antes del préstamo."})

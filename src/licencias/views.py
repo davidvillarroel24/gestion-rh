@@ -2,19 +2,17 @@
 
 import io
 from datetime import date
-from pathlib import Path
 
 from django import forms
-from django.contrib.auth.models import Group
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import ProtectedError
+from django.db.models import Case, Count, ProtectedError, When
 from django.core.paginator import Paginator
 from django.forms import modelformset_factory
-from django.http import FileResponse, HttpResponse
-from django.shortcuts import redirect, render
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
@@ -26,8 +24,7 @@ from core import alcance
 from territorio.models import Municipio
 
 from . import alertas as calculo, carga, revision, tabla
-from .models import (COLUMNAS, Categoria, ConfiguracionLicencias, Feriado, PerfilIntercambioLicencias,
-                     TipoDocumentoAmbiental, TipoIngreso, Tramite)
+from .models import (COLUMNAS, ORDEN_PRIORIDAD, PRIORIDADES, Categoria, ConfiguracionLicencias, Feriado, TipoDocumentoAmbiental, TipoIngreso, Tramite)
 
 POR_PAGINA = 50
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -106,34 +103,6 @@ def inicio(request):
 
 
 @login_required
-def movil(request):
-    """Interfaz móvil instalable de Licencias (consulta online inicial)."""
-    _solo_licencias(request.user)
-    return render(request, "licencias/movil.html")
-
-
-@login_required
-@require_GET
-def service_worker(request):
-    """Sirve el worker desde /licencias/ para que pueda controlar esa ruta."""
-    _solo_licencias(request.user)
-    ruta = Path(__file__).resolve().parent / "static" / "licencias" / "sw.js"
-    respuesta = FileResponse(ruta.open("rb"), content_type="application/javascript; charset=utf-8")
-    respuesta["Service-Worker-Allowed"] = "/licencias/"
-    respuesta["Cache-Control"] = "no-cache"
-    return respuesta
-
-
-@require_GET
-def manifest(request):
-    """El MIME de .webmanifest varía entre instalaciones de Windows; fijarlo aquí."""
-    ruta = Path(__file__).resolve().parent / "static" / "licencias" / "manifest.webmanifest"
-    respuesta = FileResponse(ruta.open("rb"), content_type="application/manifest+json; charset=utf-8")
-    respuesta["Cache-Control"] = "public, max-age=3600"
-    return respuesta
-
-
-@login_required
 @require_POST
 def columnas(request):
     """Guarda las columnas que el usuario eligió ver (solo entre las que permite su rol)."""
@@ -197,6 +166,16 @@ def revision_datos(request):
 
     if request.method == "POST":
         accion, clave, usuario = request.POST.get("accion"), request.POST.get("clave", ""), request.user
+        if seccion == "marcados" and accion == "revisado":
+            tramite = get_object_or_404(Tramite, pk=request.POST.get("tramite") or 0)
+            if tramite.revisar_prioridad:
+                nota = " ".join(request.POST.get("nota", "").split())
+                tramite.revisar_prioridad, tramite.revisar_motivo = "", ""
+                tramite._history_user = usuario
+                tramite._change_reason = f"Revisado: {nota}"[:100] if nota else "Revisado"
+                tramite.save()
+                messages.success(request, f"Trámite #{tramite.pk}: revisado.")
+            return redirect(f"{volver}&prioridad={request.POST.get('prioridad', '')}")
         try:
             if seccion in revision.LISTAS:
                 modelo = revision.LISTAS[seccion][1]
@@ -228,7 +207,19 @@ def revision_datos(request):
         return redirect(volver)
 
     contexto = {"secciones": revision.SECCIONES, "seccion": seccion, "titulo_seccion": dict(revision.SECCIONES)[seccion]}
-    if seccion in revision.LISTAS:
+    if seccion == "marcados":
+        marcados = Tramite.objects.filter(eliminado=False).exclude(revisar_prioridad="")
+        conteo = dict(marcados.values_list("revisar_prioridad").annotate(n=Count("id")))
+        prioridad = request.GET.get("prioridad", "")
+        if prioridad in conteo or prioridad in dict(PRIORIDADES):
+            marcados = marcados.filter(revisar_prioridad=prioridad)
+        else:
+            prioridad = ""
+        orden = Case(*[When(revisar_prioridad=k, then=v) for k, v in ORDEN_PRIORIDAD.items()])
+        contexto.update(tipo="marcados", prioridad=prioridad, prioridades=[(k, n, conteo.get(k, 0)) for k, n in PRIORIDADES],
+                        marcados=marcados.select_related("aop", "categoria").order_by(orden, "-id")[:300],
+                        total=sum(conteo.values()))
+    elif seccion in revision.LISTAS:
         grupos = revision.pendientes_lista(seccion)
         contexto.update(tipo="lista", grupos=grupos, opciones=revision.LISTAS[seccion][1].objects.filter(activo=True),
                         total=sum(g.cantidad for g in grupos), coinciden=sum(g.cantidad for g in grupos if g.coincide))
@@ -249,17 +240,14 @@ def revision_datos(request):
 
 # clave -> (título, modelo, campos, ayuda)
 LISTAS = {
-    "categorias": ("Categorías y sus días", Categoria, ["nombre", "dias", "contar_desde", "dias_habiles", "es_final", "activo"],
-                   "Lista libre del área. «Días» vacío = sin alerta. El vencimiento se cuenta desde la fecha elegida, "
-                   "en días calendario o hábiles (sin fines de semana ni feriados)."),
-    "tipos_documento": ("Tipos de documento", TipoDocumentoAmbiental,
-                        ["nombre", "sigla", "periodicidad", "es_consulta_categoria", "activo"],
-                        "Anual = la AOP debe presentarlo cada gestión (IMA). «Es consulta de categoría» los muestra en esa pestaña."),
+    "categorias": ("Categorías", Categoria, ["nombre", "es_final", "activo"],
+                   "Lista libre del área. Sus días, el aviso previo y la base legal se configuran en «Plazos y alertas»."),
+    "tipos_documento": ("Tipos de documento", TipoDocumentoAmbiental, ["nombre", "sigla", "es_consulta_categoria", "activo"],
+                        "«Es consulta de categoría» los muestra en esa pestaña. La periodicidad (IMA anual) está en «Plazos y alertas»."),
     "tipos_ingreso": ("Tipos de ingreso", TipoIngreso, ["nombre", "activo"], ""),
-    "feriados": ("Feriados", Feriado, ["fecha", "nombre"], "Solo para las categorías que cuentan días hábiles."),
 }
 SECCIONES = [(k, v[0]) for k, v in LISTAS.items()] + [
-    ("general", "General y columnas"), ("intercambio", "Permisos de intercambio PWA")]
+    ("general", "General y columnas")]
 
 
 class GeneralForm(forms.ModelForm):
@@ -269,35 +257,7 @@ class GeneralForm(forms.ModelForm):
 
     class Meta:
         model = ConfiguracionLicencias
-        fields = ["dias_aviso", "columnas_funcionario"]
-
-
-class PerfilIntercambioForm(forms.ModelForm):
-    columnas_lectura = forms.MultipleChoiceField(
-        label="Columnas que puede recibir y ver", choices=COLUMNAS, required=False,
-        widget=forms.CheckboxSelectMultiple)
-    columnas_escritura = forms.MultipleChoiceField(
-        label="Columnas que puede crear o modificar", choices=[c for c in COLUMNAS if c[0] not in
-                                                                {"id", "mes", "anio", "vencimiento", "registrado_por"}],
-        required=False, widget=forms.CheckboxSelectMultiple)
-
-    class Meta:
-        model = PerfilIntercambioLicencias
-        fields = ["rol", "sede", "operacion", "columnas_lectura", "columnas_escritura", "activa"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        from core.roles import ADMIN_LICENCIAS, FUNCIONARIO_LICENCIAS
-
-        self.fields["rol"].queryset = Group.objects.filter(name__in=(FUNCIONARIO_LICENCIAS, ADMIN_LICENCIAS)).order_by("name")
-
-    def clean(self):
-        datos = super().clean()
-        lectura = set(datos.get("columnas_lectura") or [])
-        escritura = set(datos.get("columnas_escritura") or [])
-        if escritura - lectura:
-            self.add_error("columnas_escritura", "Toda columna editable también debe estar autorizada para lectura.")
-        return datos
+        fields = ["columnas_funcionario"]
 
 
 @login_required
@@ -317,18 +277,6 @@ def configuracion(request):
             messages.success(request, "Configuración guardada.")
             return redirect(volver)
         contexto["form"] = form
-    elif seccion == "intercambio":
-        clase = modelformset_factory(PerfilIntercambioLicencias, form=PerfilIntercambioForm, extra=1, can_delete=True)
-        formset = clase(datos, queryset=PerfilIntercambioLicencias.objects.all(), prefix="intercambio")
-        if datos is not None and formset.is_valid():
-            with transaction.atomic():
-                formset.save()
-            messages.success(request, "Permisos de intercambio guardados. Sin perfil activo, la operación queda denegada.")
-            return redirect(volver)
-        contexto.update(formset=formset,
-                        ayuda="Cada fila autoriza un rol, una sede y una operación. La API entregará solo las columnas "
-                              "de lectura y rechazará cambios fuera de las columnas de escritura. No se habilitan "
-                              "operaciones automáticamente: cree y active los perfiles que correspondan.")
     else:
         titulo, modelo, campos, ayuda = LISTAS[seccion]
         clase = modelformset_factory(modelo, fields=campos, extra=1, can_delete=True, formfield_callback=_fecha)
@@ -346,10 +294,100 @@ def configuracion(request):
     return render(request, "licencias/configuracion.html", contexto)
 
 
+# ---------------------------------------------------------------- plazos y alertas (D44): el Administrador edita, el Director consulta
+
+# clave -> (título, modelo, campos editables, ayuda); el nombre se muestra pero se cambia en Configuración.
+PLAZOS = {
+    "categorias": ("Plazos por categoría", Categoria, ["dias", "dias_habiles", "contar_desde", "dias_aviso", "base_legal"],
+                   "Días que dura cada categoría hasta vencer, si son hábiles (sin fines de semana ni feriados) o calendario, "
+                   "desde qué fecha se cuentan, cuántos días antes avisar «por vencer» (vacío = el aviso general) y la norma "
+                   "que lo fija. «Días» vacío = sin plazo configurado: esa categoría no alerta."),
+    "documentos": ("Periodicidad de documentos", TipoDocumentoAmbiental, ["periodicidad", "base_legal"],
+                   "Anual = la AOP debe presentarlo cada gestión (por ejemplo el IMA): si presentó el año pasado y todavía no "
+                   "este año, aparece en Alertas."),
+    "feriados": ("Feriados", Feriado, ["fecha", "nombre"], "Solo cuentan para las categorías en días hábiles."),
+}
+SECCIONES_PLAZOS = [(k, v[0]) for k, v in PLAZOS.items()] + [("general", "Aviso general y carpetas"), ("historial", "Historial")]
+
+
+class PlazosGeneralForm(forms.ModelForm):
+    class Meta:
+        model = ConfiguracionLicencias
+        fields = ["dias_aviso", "dias_prestamo", "base_legal_prestamo"]
+        widgets = {"base_legal_prestamo": forms.Textarea(attrs={"rows": 3})}
+
+
+def _historial_plazos(limite=60):
+    """Últimos cambios de lo que se edita en Plazos y alertas (quién, cuándo, qué cambió)."""
+    campos = {Categoria: ["nombre"] + PLAZOS["categorias"][2], TipoDocumentoAmbiental: ["nombre"] + PLAZOS["documentos"][2],
+              Feriado: ["fecha", "nombre"], ConfiguracionLicencias: PlazosGeneralForm.Meta.fields}
+    filas = []
+    for modelo, lista in campos.items():
+        for h in modelo.history.select_related("history_user").order_by("-history_date")[:limite]:
+            anterior = h.prev_record
+            if anterior is None:
+                cambios = ["creado"] if h.history_type == "+" else []
+            else:
+                cambios = [f"{modelo._meta.get_field(c).verbose_name}: {getattr(anterior, c)!s} → {getattr(h, c)!s}"
+                           for c in lista if getattr(anterior, c) != getattr(h, c)]
+            if h.history_type == "-":
+                cambios = ["borrado"]
+            if cambios:
+                filas.append({"fecha": h.history_date, "usuario": h.history_user, "que": f"{modelo._meta.verbose_name}: {h}",
+                              "cambios": "; ".join(cambios).replace("None", "—")})
+    filas.sort(key=lambda f: f["fecha"], reverse=True)
+    return filas[:limite]
+
+
+@login_required
+def plazos(request):
+    usuario = request.user
+    if not alcance.ve_todas_columnas_licencias(usuario):   # Administrador y Director
+        raise PermissionDenied
+    edita = alcance.administra_licencias(usuario)
+    if request.method == "POST" and not edita:
+        raise PermissionDenied
+    seccion = request.GET.get("seccion", "categorias")
+    if seccion not in dict(SECCIONES_PLAZOS):
+        seccion = "categorias"
+    datos = request.POST if request.method == "POST" else None
+    volver = f"{reverse('licencias:plazos')}?seccion={seccion}"
+    contexto = {"secciones": SECCIONES_PLAZOS, "seccion": seccion, "titulo_seccion": dict(SECCIONES_PLAZOS)[seccion],
+                "edita": edita,
+                "sin_plazo": Categoria.objects.filter(activo=True, es_final=False, dias__isnull=True).count()}
+    if seccion == "historial":
+        contexto["historial"] = _historial_plazos()
+    elif seccion == "general":
+        form = PlazosGeneralForm(datos, instance=ConfiguracionLicencias.actual())
+        if datos is not None and form.is_valid():
+            form.instance._history_user = usuario
+            form.save()
+            messages.success(request, "Plazos guardados.")
+            return redirect(volver)
+        contexto["form"] = form
+    else:
+        titulo, modelo, campos, ayuda = PLAZOS[seccion]
+        es_feriado = modelo is Feriado
+        widgets = {"base_legal": forms.Textarea(attrs={"rows": 2, "cols": 34})}
+        clase = modelformset_factory(modelo, fields=campos, extra=1 if es_feriado else 0, can_delete=es_feriado,
+                                     formfield_callback=_fecha, widgets=widgets)
+        consulta = modelo.objects.all() if es_feriado else modelo.objects.filter(activo=True)
+        formset = clase(datos, queryset=consulta, prefix=seccion)
+        if datos is not None and formset.is_valid():
+            with transaction.atomic():
+                for f in formset.forms:
+                    f.instance._history_user = usuario
+                formset.save()
+            messages.success(request, f"{titulo}: cambios guardados.")
+            return redirect(volver)
+        contexto.update(formset=formset, ayuda=ayuda, con_nombre=not es_feriado)
+    return render(request, "licencias/plazos.html", contexto)
+
+
 # ---------------------------------------------------------------- alertas (11.6, §11.5)
 
 SECCIONES_ALERTA = [("vencidos", "Vencidos"), ("por_vencer", "Por vencer"), ("anuales", "Documento anual no presentado"),
-                    ("revisar", "Datos por revisar")]
+                    ("carpetas", "Carpetas fuera de plazo"), ("revisar", "Datos por revisar")]
 COLUMNAS_ALERTA = ["id", "numero", "aop", "tipo_documento", "categoria", "tecnico", "fecha_presentacion", "fecha_resultado"]
 POR_PAGINA_ALERTA = 100
 
@@ -386,18 +424,21 @@ def alertas(request):
         seccion = "vencidos"
     vencidos, por_vencer = calculo.plazos()
     anuales = calculo.anuales_pendientes()
-    calculo.guardar_contador(vencidos, por_vencer, anuales)
+    carpetas = calculo.carpetas_atrasadas()
+    calculo.guardar_contador(vencidos, por_vencer, anuales, carpetas)
     permitidas = tabla.columnas_permitidas(usuario)
     columnas = [c for c in COLUMNAS_ALERTA if c in permitidas]
     if request.GET.get("excel"):
         return _excel_alertas(vencidos, por_vencer, anuales, columnas)
 
-    cantidades = {"vencidos": len(vencidos), "por_vencer": len(por_vencer), "anuales": len(anuales)}
+    cantidades = {"vencidos": len(vencidos), "por_vencer": len(por_vencer), "anuales": len(anuales), "carpetas": len(carpetas)}
     if administra:
         cantidades["revisar"] = calculo.por_revisar()
     contexto = {"secciones": [(c, n, cantidades[c]) for c, n in secciones], "seccion": seccion,
                 "titulo_seccion": dict(secciones)[seccion], "filtros": request.GET,
                 "configuradas": Categoria.objects.filter(dias__isnull=False).exists(),
+                "sin_plazo": Categoria.objects.filter(activo=True, es_final=False, dias__isnull=True).count(),
+                "ve_plazos": alcance.ve_todas_columnas_licencias(usuario),
                 "aviso": ConfiguracionLicencias.actual().dias_aviso, "por_revisar": cantidades.get("revisar")}
     if seccion in ("vencidos", "por_vencer"):
         tecnico = request.GET.get("tecnico", "").strip() if "tecnico" in permitidas else ""
@@ -413,6 +454,10 @@ def alertas(request):
     elif seccion == "anuales":
         contexto["anuales"] = anuales
         contexto["anio"] = date.today().year
+    elif seccion == "carpetas":
+        hoy = date.today()
+        contexto["carpetas"] = [(p, p.dias_fuera(hoy)) for p in carpetas]
+        contexto["dias_prestamo"] = ConfiguracionLicencias.actual().dias_prestamo
     return render(request, "licencias/alertas.html", contexto)
 
 

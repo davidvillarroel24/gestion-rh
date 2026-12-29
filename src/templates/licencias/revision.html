@@ -25,7 +25,43 @@
 <section class="tarjeta-seccion revision">
   <h2>{{ titulo_seccion }}</h2>
 
-  {% if tipo == "lista" %}
+  {% if tipo == "marcados" %}
+    <p class="tenue">Trámites que una importación dejó marcados porque algo no es seguro (la AOP, la ubicación, una fecha o una
+      categoría distinta de la que ya había). Corrija lo necesario en el trámite o la AOP y después marque «Revisado»: queda en el
+      historial, con la nota si la escribe.</p>
+    <p class="filtros-rapidos">
+      <a href="?seccion=marcados" {% if not prioridad %}class="activo"{% endif %}>Todos ({{ total }})</a>
+      {% for clave, nombre, n in prioridades %} · <a href="?seccion=marcados&amp;prioridad={{ clave }}" {% if prioridad == clave %}class="activo"{% endif %}><span class="prioridad {{ clave }}">{{ nombre }}</span> ({{ n }})</a>{% endfor %}
+    </p>
+    {% if marcados %}
+    <div class="tabla-desplazable">
+    <table class="tabla tabla-revision">
+      <thead><tr><th>Prioridad</th><th>Trámite</th><th>Qué revisar</th><th></th></tr></thead>
+      <tbody>
+      {% for t in marcados %}
+        <tr>
+          <td><span class="prioridad {{ t.revisar_prioridad }}">{{ t.get_revisar_prioridad_display }}</span></td>
+          <td><a href="{% url 'licencias:tramite' t.pk %}">#{{ t.pk }}</a> {{ t.numero_asignado }}<br>
+            <a href="{% url 'licencias:aop' t.aop_id %}">{{ t.aop.nombre|truncatechars:70 }}</a>
+            {% if t.categoria %}<br><small class="tenue">{{ t.categoria }}</small>{% endif %}</td>
+          <td class="texto-largo">{{ t.revisar_motivo|linebreaksbr }}</td>
+          <td>
+            <form method="post" class="fila-accion">{% csrf_token %}
+              <input type="hidden" name="seccion" value="marcados"><input type="hidden" name="accion" value="revisado">
+              <input type="hidden" name="tramite" value="{{ t.pk }}"><input type="hidden" name="prioridad" value="{{ prioridad }}">
+              <input name="nota" maxlength="80" placeholder="Nota (opcional)" aria-label="Nota de la revisión del trámite {{ t.pk }}">
+              <button class="boton secundario" type="submit">Revisado</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if total > 300 and not prioridad %}<p class="tenue">Se muestran los primeros 300.</p>{% endif %}
+    {% else %}<p class="tenue">Nada marcado por revisar.</p>{% endif %}
+
+  {% elif tipo == "lista" %}
     {% if grupos %}
       <p>{{ grupos|length }} textos distintos en {{ total }} trámites.
         {% if not opciones %}<strong>Todavía no hay valores en la configuración:</strong> use «Agregar» en los textos correctos

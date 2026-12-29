@@ -26,7 +26,6 @@ from territorio.models import Municipio
 
 from . import alertas, carga
 from .edicion import _anio_de_numeracion
-from .eventos import registrar_cambios
 from .models import AOP, Categoria, Equivalencia, TipoDocumentoAmbiental, TipoIngreso, Tramite
 
 LISTAS = {
@@ -35,7 +34,7 @@ LISTAS = {
     "tipo_ingreso": ("Tipo de ingreso", TipoIngreso),
 }
 TEXTOS = {"tecnico": "Técnico", "legal": "Legal"}
-SECCIONES = ([(k, v[0]) for k, v in LISTAS.items()] + [("municipio", "Municipio")]
+SECCIONES = ([("marcados", "Marcados por revisar")] + [(k, v[0]) for k, v in LISTAS.items()] + [("municipio", "Municipio")]
              + list(TEXTOS.items()) + [("controles", "Otros controles")])
 MOTIVO = "Revisor de datos"
 
@@ -100,9 +99,8 @@ def _aplicar_lista(campo, clave, valor, usuario, ctx):
     for t in tramites:
         setattr(t, campo, valor)
     if tramites:
-        with registrar_cambios(ids, usuario):
-            bulk_update_with_history(tramites, Tramite, [campo], batch_size=500, default_user=usuario,
-                                     default_change_reason=MOTIVO)
+        bulk_update_with_history(tramites, Tramite, [campo], batch_size=500, default_user=usuario,
+                                 default_change_reason=MOTIVO)
         alertas.invalidar()  # la carga en bloque no dispara las señales
     return len(tramites)
 
@@ -166,10 +164,9 @@ def asignar_municipio(clave, municipio, usuario):
     aops = {aop for _, aop, parte in _candidatos_municipio(ctx) if normalizar(parte) == clave}
     Equivalencia.objects.update_or_create(campo="municipio", texto=clave,
                                           defaults={"valor_id": municipio.pk, "valor_texto": ""})
-    with registrar_cambios(Tramite.objects.filter(aop_id__in=aops).values_list("pk", flat=True), usuario):
-        for aop in AOP.objects.filter(pk__in=aops).exclude(municipios=municipio):
-            aop._history_user = usuario
-            aop.municipios.add(municipio)
+    for aop in AOP.objects.filter(pk__in=aops).exclude(municipios=municipio):
+        aop._history_user = usuario
+        aop.municipios.add(municipio)
     return len(aops)
 
 
@@ -213,9 +210,8 @@ def unificar_texto(campo, clave, nuevo, usuario):
     for t in tramites:
         setattr(t, campo, nuevo)
     if tramites:
-        with registrar_cambios(ids, usuario):
-            bulk_update_with_history(tramites, Tramite, [campo], batch_size=500, default_user=usuario,
-                                     default_change_reason=MOTIVO)
+        bulk_update_with_history(tramites, Tramite, [campo], batch_size=500, default_user=usuario,
+                                 default_change_reason=MOTIVO)
     return len(tramites)
 
 

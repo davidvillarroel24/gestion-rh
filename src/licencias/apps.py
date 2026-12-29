@@ -12,6 +12,6 @@ class LicenciasConfig(AppConfig):
         from . import alertas, models
 
         for modelo in (models.Tramite, models.Categoria, models.Feriado, models.ConfiguracionLicencias,
-                       models.TipoDocumentoAmbiental):
+                       models.TipoDocumentoAmbiental, models.PrestamoCarpeta):
             post_save.connect(alertas.invalidar, sender=modelo, dispatch_uid=f"alertas-{modelo.__name__}-guardar")
             post_delete.connect(alertas.invalidar, sender=modelo, dispatch_uid=f"alertas-{modelo.__name__}-borrar")

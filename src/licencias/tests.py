@@ -71,11 +71,11 @@ class ConfiguracionTests(BaseLicencias):
         self.assertTrue(TipoDocumentoAmbiental.objects.get(sigla="CNCA").es_consulta_categoria)
         self.assertFalse(Categoria.objects.exists(), "las categorías las escribe el área")
 
-    def test_crear_categoria_con_dias_y_evitar_duplicado(self):
+    def test_crear_categoria_y_evitar_duplicado(self):
         r = self.client.post("/licencias/configuracion/?seccion=categorias", self.formset("categorias", [
             {"nombre": "CAT 4", "dias": "10", "contar_desde": "presentacion", "activo": "on"}]))
         self.assertEqual(r.status_code, 302)
-        self.assertEqual(Categoria.objects.get().dias, 10)
+        self.assertIsNone(Categoria.objects.get().dias, "los días se configuran en Plazos y alertas (D44)")
         r = self.client.post("/licencias/configuracion/?seccion=categorias", self.formset("categorias", [
             {"nombre": "cat 4", "contar_desde": "presentacion", "activo": "on"}]))
         self.assertContains(r, "Ya existe")
@@ -90,11 +90,9 @@ class ConfiguracionTests(BaseLicencias):
         self.assertTrue(Categoria.objects.filter(pk=cat.pk).exists())
 
     def test_columnas_del_funcionario(self):
-        r = self.client.post("/licencias/configuracion/?seccion=general", {"dias_aviso": "7",
-                                                                          "columnas_funcionario": ["numero", "aop"]})
+        r = self.client.post("/licencias/configuracion/?seccion=general", {"columnas_funcionario": ["numero", "aop"]})
         self.assertEqual(r.status_code, 302)
-        conf = ConfiguracionLicencias.actual()
-        self.assertEqual((conf.dias_aviso, conf.columnas_funcionario), (7, ["numero", "aop"]))
+        self.assertEqual(ConfiguracionLicencias.actual().columnas_funcionario, ["numero", "aop"])
 
 
 class PlazosTests(BaseLicencias):

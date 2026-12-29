@@ -37,8 +37,8 @@ def ip_de(request):
     return ip or None
 
 
-def registrar(evento, request=None, usuario=None, nombre="", actor=None, sesion=""):
-    Acceso.objects.create(
+def registrar(evento, request=None, usuario=None, nombre="", actor=None, sesion="", motivo=""):
+    Acceso.objects.create(motivo=motivo[:300],
         evento=evento, usuario=usuario, nombre_usuario=(nombre or getattr(usuario, "username", ""))[:150], actor=actor,
         ip=ip_de(request), navegador=(request.META.get("HTTP_USER_AGENT", "") if request else "")[:300],
         sesion=sesion or (request.session.session_key or "" if request is not None and hasattr(request, "session") else ""))

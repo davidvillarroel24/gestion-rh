@@ -9,6 +9,9 @@ Alertas de licencias (etapa 11.6, §11.5): se calculan al consultar, sin tareas 
   reingreso: en la planilla, 10.378 de los 13.717 «OBS.» tienen un trámite posterior.
 - **IMA no presentado**: AOP que presentó un documento anual (periodicidad «anual») el año pasado
   y todavía no este año.
+- **Carpetas fuera de plazo**: préstamos sin devolver hace más de `dias_prestamo` días (Plazos y alertas, D44).
+- Los días, el aviso previo y la base legal de cada categoría se editan en «Plazos y alertas» (D44); una categoría
+  sin días configurados no alerta y aparece allí como «sin plazo configurado».
 - **Datos por revisar**: trámites con un valor que no coincide con la configuración (revisor, 11.5).
 
 El contador de la barra se guarda unos minutos en la caché; la página de alertas siempre calcula.
@@ -20,7 +23,7 @@ from datetime import date, timedelta
 from django.core.cache import cache
 from django.db.models import Max, Q
 
-from .models import Categoria, ConfiguracionLicencias, Feriado, TipoDocumentoAmbiental, Tramite
+from .models import Categoria, ConfiguracionLicencias, Feriado, PrestamoCarpeta, TipoDocumentoAmbiental, Tramite
 from .plazos import sumar_dias
 
 CLAVE_CACHE = "licencias:alertas:contador"
@@ -83,7 +86,7 @@ def plazos(hoy=None):
         "id", "aop_id", "tipo_documento_id", "fecha_presentacion", "fecha_resultado", "categoria_id"))
     feriados = set(Feriado.objects.values_list("fecha", flat=True))
     fuera = superados(candidatos)
-    vencidos, por_vencer, limite = [], [], hoy + timedelta(days=aviso)
+    vencidos, por_vencer = [], []
     for t in candidatos:
         if t["id"] in fuera:
             continue
@@ -94,7 +97,7 @@ def plazos(hoy=None):
         vence = sumar_dias(inicio, c.dias, c.dias_habiles, feriados)
         if vence < hoy:
             vencidos.append(Plazo(t["id"], vence, (hoy - vence).days))
-        elif vence <= limite:
+        elif vence <= hoy + timedelta(days=c.dias_aviso if c.dias_aviso is not None else aviso):
             por_vencer.append(Plazo(t["id"], vence, (vence - hoy).days))
     vencidos.sort(key=lambda p: (p.vence, p.id), reverse=True)
     por_vencer.sort(key=lambda p: (p.vence, p.id))
@@ -137,24 +140,34 @@ def anuales_pendientes(hoy=None):
 
 
 def por_revisar():
-    """Trámites con algún valor de lista que no coincide con la configuración (se ven en el revisor)."""
+    """Trámites con algún valor de lista que no coincide con la configuración o marcados por revisar (se ven en el revisor)."""
     condicion = Q()
     for campo in LISTAS_REVISION:
         condicion |= Q(**{f"{campo}__isnull": True, "texto_original__has_key": campo})
+    condicion |= ~Q(revisar_prioridad="")  # marcados por revisar (importación de licencias aprobadas, D45)
     return Tramite.objects.filter(eliminado=False).filter(condicion).count()
 
 
+def carpetas_atrasadas(hoy=None):
+    """Préstamos sin devolver que pasaron el plazo de «Plazos y alertas», los más atrasados primero."""
+    hoy = hoy or date.today()
+    limite = hoy - timedelta(days=ConfiguracionLicencias.actual().dias_prestamo)
+    return list(PrestamoCarpeta.objects.filter(fecha_devolucion__isnull=True, fecha_prestamo__lt=limite)
+                .select_related("aop", "registrado_por").order_by("fecha_prestamo", "id"))
+
+
 def contador():
-    """{vencidos, por_vencer, anuales}: para la barra (en caché unos minutos)."""
+    """{vencidos, por_vencer, anuales, carpetas}: para la barra (en caché unos minutos)."""
     datos = cache.get(CLAVE_CACHE)
-    if datos is None:
+    if datos is None or "carpetas" not in datos:
         datos = guardar_contador(*plazos(), anuales_pendientes())
     return datos
 
 
-def guardar_contador(vencidos, por_vencer, anuales):
-    datos = {"vencidos": len(vencidos), "por_vencer": len(por_vencer), "anuales": len(anuales)}
-    datos["total"] = datos["vencidos"] + datos["anuales"]
+def guardar_contador(vencidos, por_vencer, anuales, carpetas=None):
+    carpetas = carpetas_atrasadas() if carpetas is None else carpetas
+    datos = {"vencidos": len(vencidos), "por_vencer": len(por_vencer), "anuales": len(anuales), "carpetas": len(carpetas)}
+    datos["total"] = datos["vencidos"] + datos["anuales"] + datos["carpetas"]
     cache.set(CLAVE_CACHE, datos, SEGUNDOS_CACHE)
     return datos
 

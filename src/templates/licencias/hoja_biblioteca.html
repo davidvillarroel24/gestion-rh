@@ -1,0 +1,44 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Hoja de registro de biblioteca — {{ hoja.aop.nombre }}{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<div class="no-imprimir opciones-hoja">
+  <p class="migas"><a class="volver" href="{% url 'licencias:aop' hoja.aop.pk %}">← Ficha de la AOP</a></p>
+  <button class="boton" type="button" onclick="window.print()">Imprimir / guardar PDF</button>
+  <a class="boton secundario" href="?excel=1">Descargar Excel</a>
+  <p class="tenue">«Inicio de actividades», «C.R.L.», «Copia legalizada» y «Actualización» quedan en blanco: todavía no se registran en el sistema.</p>
+</div>
+
+<article class="hoja-biblioteca">
+  <h1>HOJA DE REGISTRO DE BIBLIOTECA</h1>
+  <table class="cabecera-hoja">
+    <tr><th>AOP</th><td colspan="3">{{ hoja.aop.nombre }}</td></tr>
+    <tr><th>Licencia</th><td colspan="3">{% with l=hoja.licencia %}{% if l %}{{ l.categoria|default:"" }}{% if l.codigo_licencia %} · {{ l.codigo_licencia }}{% endif %}{% if l.fecha_resultado %} · {{ l.fecha_resultado|date:"d/m/Y" }}{% endif %}{% endif %}{% endwith %}</td></tr>
+    <tr><th>Inicio de actividades</th><td></td><th>C.R.L.</th><td></td></tr>
+    <tr><th>Copia legalizada</th><td></td><th>Actualización</th><td></td></tr>
+    <tr><th>IMAs APR <small>(aprobado)</small></th><td>{{ imas.APR }}</td><th>IMAs OBS <small>(observado)</small></th><td>{{ imas.OBS }}</td></tr>
+    <tr><th>Renovación</th><td colspan="3">{% for t in hoja.renovaciones %}{{ t.fecha_presentacion|date:"d/m/Y"|default:t.pk }}{% if not forloop.last %}; {% endif %}{% endfor %}</td></tr>
+    <tr><th>IMAs renovación APR</th><td>{{ imas_renovacion.APR }}</td><th>IMAs renovación OBS</th><td>{{ imas_renovacion.OBS }}</td></tr>
+    <tr><th>Observaciones</th><td colspan="3" class="observaciones">{% for o in hoja.observaciones %}<p>{{ o }}</p>{% endfor %}</td></tr>
+  </table>
+
+  <h2>REGISTRO DEL PERSONAL QUE SOLICITÓ</h2>
+  <table class="registro-hoja">
+    <thead><tr><th>Fecha</th><th>Técnico / Legal</th><th>Motivo</th><th>CI/CE (informe)</th><th>Devolución</th><th>Sello y firma</th></tr></thead>
+    <tbody>
+    {% for p in hoja.prestamos %}
+      <tr><td>{{ p.fecha_prestamo|date:"d/m/Y" }}</td><td>{{ p.solicitante }}<br><small>{{ p.get_tipo_display }}</small></td><td>{{ p.motivo }}</td>
+        <td>{{ p.ci_ce_informe }}</td><td>{{ p.fecha_devolucion|date:"d/m/Y" }}</td><td></td></tr>
+    {% endfor %}
+    {% for _ in vacias %}<tr class="vacia"><td></td><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</article>
+{% endblock %}

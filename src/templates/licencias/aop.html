@@ -7,6 +7,7 @@
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
   <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/dist/leaflet.css' %}">
 {% endblock %}
 
 {% block pagina %}
@@ -16,7 +17,10 @@
     <div class="tenue">Ficha de la AOP · {{ filas|length }} trámite{{ filas|length|pluralize }}</div>
     <h1>{{ aop.nombre }}</h1>
   </div>
-  {% if perms.licencias.add_tramite %}<a class="boton" href="{% url 'licencias:nuevo' %}?aop={{ aop.pk }}">+ Nuevo trámite de esta AOP</a>{% endif %}
+  <div class="acciones-licencias">
+    <a class="boton secundario" href="{% url 'licencias:hoja_biblioteca' aop.pk %}" title="Para imprimir o guardar en PDF; también en Excel">Hoja de registro de biblioteca</a>
+    {% if perms.licencias.add_tramite %}<a class="boton" href="{% url 'licencias:nuevo' %}?aop={{ aop.pk }}">+ Nuevo trámite de esta AOP</a>{% endif %}
+  </div>
 </header>
 
 {% if parecidas %}<p class="mensaje aviso">AOP con nombres parecidos (¿duplicadas?):
@@ -36,6 +40,50 @@
   </div>
 </section>
 
+<section class="tarjeta-seccion carpeta-aop">
+  <h2>Carpeta</h2>
+  {% if prestamo_abierto %}
+    <p class="mensaje {% if prestamo_abierto.dias_fuera > dias_prestamo %}error{% else %}aviso{% endif %}">
+      <strong>Fuera de la biblioteca</strong> desde el {{ prestamo_abierto.fecha_prestamo|date:"d/m/Y" }}
+      ({{ prestamo_abierto.dias_fuera }} día{{ prestamo_abierto.dias_fuera|pluralize }}{% if prestamo_abierto.dias_fuera > dias_prestamo %}, pasó el plazo de {{ dias_prestamo }}{% endif %}):
+      la tiene {{ prestamo_abierto.solicitante }} ({{ prestamo_abierto.get_tipo_display }}){% if prestamo_abierto.motivo %} — {{ prestamo_abierto.motivo }}{% endif %}.</p>
+    {% if puede_prestar %}
+    <form method="post" action="{% url 'licencias:devolver_carpeta' prestamo_abierto.pk %}" class="fila-accion">{% csrf_token %}
+      <label>Fecha de devolución <input type="date" name="fecha_devolucion" value="{% now 'Y-m-d' %}" required></label>
+      <button class="boton" type="submit">Registrar devolución</button>
+    </form>
+    {% endif %}
+  {% else %}
+    <p class="tenue">En la biblioteca.</p>
+    {% if puede_prestar and form_prestamo %}
+    <details>
+      <summary class="boton secundario">Prestar carpeta</summary>
+      <form method="post" action="{% url 'licencias:prestar_carpeta' aop.pk %}" class="form-proyecto form-prestamo" novalidate>{% csrf_token %}
+        <div class="fila-campos">
+          {% for campo in form_prestamo %}<label>{{ campo.label|capfirst }}{{ campo }}</label>{% endfor %}
+        </div>
+        <datalist id="lista-solicitantes">{% for s in solicitantes %}<option value="{{ s }}">{% endfor %}</datalist>
+        <div class="acciones-guardar"><button class="boton" type="submit">Registrar préstamo</button></div>
+      </form>
+    </details>
+    {% endif %}
+  {% endif %}
+  {% if prestamos %}
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>Préstamo</th><th>Solicitante</th><th>Motivo</th><th>CI/CE (informe)</th><th>Devolución</th><th>Registró / recibió</th></tr></thead>
+    <tbody>
+    {% for p in prestamos %}
+      <tr><td>{{ p.fecha_prestamo|date:"d/m/Y" }}</td><td>{{ p.solicitante }} ({{ p.get_tipo_display }})</td><td>{{ p.motivo }}</td>
+        <td>{{ p.ci_ce_informe }}</td><td>{% if p.fecha_devolucion %}{{ p.fecha_devolucion|date:"d/m/Y" }}{% else %}<strong>fuera</strong>{% endif %}</td>
+        <td>{{ p.registrado_por }}{% if p.recibido_por %} / {{ p.recibido_por }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
 <section class="tarjeta-seccion">
   <form method="post" class="form-proyecto" novalidate>
     {% csrf_token %}
@@ -45,6 +93,33 @@
     </fieldset>
     {% if puede_editar %}<div class="acciones-guardar"><button class="boton" type="submit">Guardar datos de la AOP</button></div>{% endif %}
   </form>
+</section>
+
+<section class="tarjeta-seccion">
+  <h2>Ubicación y sector</h2>
+  <p class="tenue">{% if aop.ubicacion %}Punto en el <a href="{% url 'licencias:mapa' %}?aop={{ aop.pk }}">mapa de licencias</a>:
+    {{ aop.ubicacion.y|floatformat:6 }}, {{ aop.ubicacion.x|floatformat:6 }}.{% else %}Sin ubicación: no aparece en el mapa de licencias.{% endif %}
+    {% if aop.sector %}Sector: {{ aop.sector }}.{% endif %}</p>
+  <div id="mapa-aop" class="mapa-aop" style="height: 300px;"
+       data-lat="{{ aop.ubicacion.y|default_if_none:''|stringformat:'s' }}" data-lon="{{ aop.ubicacion.x|default_if_none:''|stringformat:'s' }}"
+       data-editar="{{ puede_editar|yesno:'1,' }}"></div>
+  {% if puede_editar %}
+  <form method="post" class="form-proyecto form-ubicacion" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="accion" value="ubicacion">
+    {{ ubicacion.non_field_errors }}
+    <p class="tenue">Escriba la coordenada UTM (como viene en el IRAP; la zona 19 o 20 se elige sola según el municipio) o haga clic
+      en el mapa.</p>
+    <div class="fila-campos">
+      <label>{{ ubicacion.sector.label }} {{ ubicacion.sector }}</label>
+      <label>{{ ubicacion.este.label }} {{ ubicacion.este }}</label>
+      <label>{{ ubicacion.norte.label }} {{ ubicacion.norte }}</label>
+      {% if aop.ubicacion %}<label class="casilla">{{ ubicacion.quitar }} {{ ubicacion.quitar.label }}</label>{% endif %}
+    </div>
+    {{ ubicacion.latitud }}{{ ubicacion.longitud }}
+    <div class="acciones-guardar"><button class="boton" type="submit">Guardar ubicación y sector</button></div>
+  </form>
+  {% endif %}
 </section>
 
 <section class="tarjeta-seccion">
@@ -65,4 +140,7 @@
 {% block scripts %}
 <script src="{% static 'proyectos/editar.js' %}"></script>
 <script src="{% static 'licencias/tramite.js' %}"></script>
+{{ mapas_base|json_script:"mapas-base" }}
+<script src="{% static 'vendor/leaflet/dist/leaflet.js' %}"></script>
+<script src="{% static 'licencias/mapa_aop.js' %}"></script>
 {% endblock %}

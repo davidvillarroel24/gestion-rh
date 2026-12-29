@@ -322,6 +322,11 @@ def importar(request):
         except ValidationError as e:
             messages.error(request, e.messages[0])
             return redirect("licencias:importar")
+        if request.POST.get("tipo") == "aprobadas":
+            importacion = Importacion(tipo=Importacion.TABULAR, destino="licencias:aprobadas", usuario=request.user,
+                                      nombre_archivo=archivo.name[:255], archivo=archivo, opciones={"origen": "aprobadas"})
+            importacion.save()
+            return redirect("licencias:aprobadas", importacion.pk)
         importacion = Importacion(tipo=Importacion.TABULAR, destino="licencias:planilla", usuario=request.user,
                                   nombre_archivo=archivo.name[:255], archivo=archivo, opciones={"origen": "planilla"})
         try:
@@ -344,6 +349,8 @@ def importacion(request, pk):
     """Paso 2: elegir hoja, revisar a qué campo va cada columna, ver errores y avisos, e importar."""
     _solo_administrador(request.user)
     imp = get_object_or_404(_importaciones(), pk=pk)
+    if imp.destino == "licencias:aprobadas":
+        return redirect("licencias:aprobadas", imp.pk)
     proceso = en_proceso(imp)
     if proceso or imp.estado != Importacion.PENDIENTE:
         if imp.opciones.get("error") and not proceso:
@@ -392,6 +399,14 @@ def revertir_importacion(request, pk):
     _solo_administrador(request.user)
     imp = get_object_or_404(_importaciones(), pk=pk)
     otra = _otra_en_proceso()
+    motivo = " ".join(request.POST.get("motivo", "").split())[:200]
+    if not motivo:
+        messages.error(request, "Escriba el motivo para revertir la carga (D41).")
+        return redirect("licencias:importar")
+    if imp.estado == Importacion.APLICADA and not otra:
+        imp.opciones = {**(imp.opciones or {}), "reversion": {"motivo": motivo, "usuario": request.user.username,
+                                                             "fecha": timezone.now().isoformat()}}
+        imp.save(update_fields=["opciones"])
     if imp.estado != Importacion.APLICADA:
         messages.error(request, "Solo se puede revertir una carga aplicada.")
     elif otra:
@@ -489,3 +504,66 @@ def descargar_todo(request):
     respuesta = HttpResponse(salida.getvalue(), content_type=XLSX)
     respuesta["Content-Disposition"] = f'attachment; filename="licencias-todo-{date.today():%Y-%m-%d}.xlsx"'
     return respuesta
+
+
+# ---------------------------------------------------------------- licencias aprobadas (D45)
+
+def _analisis_aprobadas(imp):
+    from . import aprobadas
+    with imp.archivo.open("rb") as f:
+        return aprobadas.analizar(aprobadas.leer(f))
+
+
+def _excel_aprobadas(licencias, nombre):
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Revisión"
+    hoja.append(["Fila", "AOP (planilla)", "AOP en el sistema", "Código de licencia", "Tipo de licencia", "Fecha de emisión",
+                 "Qué se hace", "Por revisar", "Qué revisar", "Latitud", "Longitud"])
+    for c in hoja[1]:
+        c.font = Font(bold=True)
+    for x in licencias:
+        hoja.append([x.fila, x.aop_nombre, f"#{x.aop.pk} {x.aop.nombre}" if x.aop else "", x.codigo, x.categoria,
+                     x.fecha, x.accion, x.prioridad.capitalize(), x.motivos,
+                     round(x.punto.y, 6) if x.punto else None, round(x.punto.x, 6) if x.punto else None])
+    salida = io.BytesIO()
+    libro.save(salida)
+    respuesta = HttpResponse(salida.getvalue(), content_type=XLSX)
+    respuesta["Content-Disposition"] = f'attachment; filename="revision_{nombre.rsplit(".", 1)[0][:80]}.xlsx"'
+    return respuesta
+
+
+@login_required
+def aprobadas(request, pk):
+    """Revisión e importación de la planilla de licencias aprobadas: qué se vincula, qué se crea y qué queda por revisar."""
+    from . import aprobadas as modulo
+    _solo_administrador(request.user)
+    imp = get_object_or_404(_importaciones().filter(destino="licencias:aprobadas"), pk=pk)
+    if imp.estado != Importacion.PENDIENTE:
+        return render(request, "licencias/aprobadas.html", {"imp": imp, "resumen": imp.resumen})
+    try:
+        licencias = _analisis_aprobadas(imp)
+    except modulo.PlanillaInvalida as e:
+        imp.delete()
+        messages.error(request, str(e))
+        return redirect("licencias:importar")
+    except Exception:
+        log.exception("No se pudo leer la planilla de licencias aprobadas %s", imp.pk)
+        imp.delete()
+        messages.error(request, "No se pudo leer el Excel (¿está dañado o es otro formato?).")
+        return redirect("licencias:importar")
+    if request.method == "POST":
+        if request.POST.get("accion") == "descartar":
+            imp.archivo.delete(save=False)
+            imp.delete()
+            messages.info(request, "Se descartó la planilla.")
+            return redirect("licencias:importar")
+        creados, actualizados = modulo.guardar(licencias, request.user, imp)
+        messages.success(request, f"Licencias importadas: {creados} trámites nuevos y {actualizados} completados.")
+        return redirect("licencias:aprobadas", imp.pk)
+    if request.GET.get("excel"):
+        return _excel_aprobadas(licencias, imp.nombre_archivo)
+    filtro = request.GET.get("ver", "")
+    filas = [x for x in licencias if not filtro or x.prioridad == filtro or (filtro == "ok" and not x.revisar)]
+    return render(request, "licencias/aprobadas.html", {"imp": imp, "resumen": modulo.resumen(licencias),
+                                                        "licencias": filas, "ver": filtro})

@@ -47,6 +47,8 @@ class UsuarioForm(forms.ModelForm):
                                  widget=forms.PasswordInput(render_value=False),
                                  help_text="Désela al usuario: al ingresar por primera vez el sistema le pide una nueva.")
     contrasena2 = forms.CharField(label="Repetir contraseña", required=False, strip=False, widget=forms.PasswordInput)
+    motivo_estado = forms.CharField(label="Motivo", max_length=300, required=False,
+                                    help_text="Obligatorio al desactivar o reactivar la cuenta: queda en la auditoría.")
 
     class Meta:
         model = Usuario
@@ -61,6 +63,7 @@ class UsuarioForm(forms.ModelForm):
 
     def __init__(self, *args, editor=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.estado_inicial = bool(self.instance.pk and self.instance.is_active)
         self.editor = editor
         self.fields["first_name"].required = True
         # Solo el superusuario (o un Administrador de licencias) asigna acceso a licencias; el Administrador de
@@ -129,6 +132,12 @@ class UsuarioForm(forms.ModelForm):
             self.add_error("unidades", "Elija las áreas que administrará (solo puede darle las suyas o una parte).")
         if rol and rol.name == roles.ENCARGADO_MUNICIPAL and not datos.get("municipios"):
             self.add_error("municipios", "Un encargado municipal necesita al menos un municipio.")
+        self.cambio_estado = None
+        if self.instance.pk and "is_active" in datos and bool(datos["is_active"]) != self.estado_inicial:
+            self.cambio_estado = Acceso.CUENTA_REACTIVADA if datos["is_active"] else Acceso.CUENTA_DESACTIVADA
+            if not (datos.get("motivo_estado") or "").strip():
+                self.add_error("motivo_estado", "Escriba por qué se " + ("reactiva" if datos["is_active"] else "desactiva")
+                               + " la cuenta.")
         if self.instance.pk and self.instance == self.editor:
             if not datos.get("is_active"):
                 self.add_error("is_active", "No puede desactivar su propio usuario.")
@@ -215,6 +224,9 @@ def formulario(request, pk=None):
     form = UsuarioForm(request.POST or None, instance=usuario, editor=request.user)
     if request.method == "POST" and form.is_valid():
         guardado = form.save()
+        if form.cambio_estado:
+            registrar(form.cambio_estado, request, guardado, actor=request.user, sesion="-",
+                      motivo=form.cleaned_data["motivo_estado"].strip())
         if usuario and form.clave_cambiada and guardado != request.user:
             registrar(Acceso.CLAVE_RESTABLECIDA, request, guardado, actor=request.user, sesion="-")
             messages.success(request, f"Contraseña de «{guardado}» restablecida: al ingresar tendrá que poner una nueva.")

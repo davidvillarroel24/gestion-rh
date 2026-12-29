@@ -10,7 +10,7 @@ from territorio.models import Municipio, Provincia, Region
 
 from . import alcance, roles
 from .admin import CatalogoForm
-from .models import TipoEvento, Unidad, Usuario
+from .models import Acceso, TipoEvento, Unidad, Usuario
 from .roles import sincronizar_roles
 from .texto import normalizar, similitud
 
@@ -226,12 +226,30 @@ class UsuariosTests(BaseRolesTests):
         Usuario.objects.filter(pk=u.pk).update(creado_por=self.admin)
         consulta = Group.objects.get(name=roles.CONSULTA)
         r = self.client.post(f"/usuarios/{u.pk}/", self.datos(username="ana", rol=consulta.pk, unidades=[],
-                                                             contrasena="", contrasena2="", is_active=""))
+                                                             contrasena="", contrasena2="", is_active="",
+                                                             motivo_estado="Dejó la institución"))
         self.assertRedirects(r, "/usuarios/", fetch_redirect_response=False)
         u.refresh_from_db()
         self.assertEqual([g.name for g in u.groups.all()], [roles.CONSULTA], "el rol nuevo reemplaza al anterior")
         self.assertFalse(u.is_staff or u.is_active)
         self.assertTrue(u.check_password("clave-de-prueba-123"))
+        acceso = u.accesos.get(evento=Acceso.CUENTA_DESACTIVADA)
+        self.assertEqual((acceso.motivo, acceso.actor), ("Dejó la institución", self.admin))
+
+    def test_desactivar_o_reactivar_pide_motivo(self):
+        u = self.crear("ana", roles.CONSULTA)
+        Usuario.objects.filter(pk=u.pk).update(creado_por=self.admin)
+        consulta = Group.objects.get(name=roles.CONSULTA)
+        r = self.client.post(f"/usuarios/{u.pk}/", self.datos(username="ana", rol=consulta.pk, unidades=[],
+                                                             contrasena="", contrasena2="", is_active=""))
+        self.assertContains(r, "Escriba por qué se desactiva la cuenta")
+        u.refresh_from_db()
+        self.assertTrue(u.is_active)
+        Usuario.objects.filter(pk=u.pk).update(is_active=False)
+        r = self.client.post(f"/usuarios/{u.pk}/", self.datos(username="ana", rol=consulta.pk, unidades=[],
+                                                             contrasena="", contrasena2="", motivo_estado="Volvió"))
+        self.assertRedirects(r, "/usuarios/", fetch_redirect_response=False)
+        self.assertEqual(u.accesos.get(evento=Acceso.CUENTA_REACTIVADA).motivo, "Volvió")
 
     def test_no_puede_desactivarse_ni_editarse(self):
         self.assertEqual(self.client.get(f"/usuarios/{self.admin.pk}/").status_code, 404,

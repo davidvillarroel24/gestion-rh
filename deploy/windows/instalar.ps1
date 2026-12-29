@@ -10,11 +10,9 @@
 .EXAMPLE
     .\instalar.ps1 -CopiarDatos      # pasa también los datos cargados en desarrollo
     .\instalar.ps1                   # base vacía (luego: createsuperuser)
-    .\instalar.ps1 -Sede PISO-4      # sin preguntar la sede
 #>
 param(
     [switch]$CopiarDatos,
-    [string]$Sede,
     [string[]]$Nombre = @($env:COMPUTERNAME),
     [string]$IP,
     [string[]]$Redes = @('LocalSubnet')
@@ -25,7 +23,6 @@ Assert-Admin
 
 $p = @{ Nombre = $Nombre }
 if ($IP) { $p.IP = $IP }
-if ($Sede) { $p.Sede = $Sede }
 & "$PSScriptRoot\1-preparar.ps1" @p
 if ($CopiarDatos) { & "$PSScriptRoot\copiar-datos-desarrollo.ps1" }
 & "$PSScriptRoot\2-servicios.ps1" -Redes $Redes

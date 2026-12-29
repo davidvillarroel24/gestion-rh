@@ -48,7 +48,7 @@
       <tr class="{% if a.evento == 'fallido' %}fallido{% endif %}">
         <td>{{ a.fecha|date:"d/m/Y H:i:s" }}</td>
         <td>{{ a.usuario|default:"" }} <span class="tenue">{{ a.nombre_usuario }}</span></td>
-        <td>{{ a.get_evento_display }}{% if a.actor %} <span class="tenue">por {{ a.actor }}</span>{% endif %}</td>
+        <td>{{ a.get_evento_display }}{% if a.actor %} <span class="tenue">por {{ a.actor }}</span>{% endif %}{% if a.motivo %}<br><small>Motivo: {{ a.motivo }}</small>{% endif %}</td>
         <td>{{ a.ip|default:"—" }}</td><td class="tenue">{{ a.navegador|truncatechars:80 }}</td></tr>
     {% empty %}<tr><td colspan="5" class="tenue">Sin registros con esos filtros.</td></tr>{% endfor %}
     </tbody>

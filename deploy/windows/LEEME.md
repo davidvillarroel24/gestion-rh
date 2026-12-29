@@ -34,8 +34,6 @@ administrador. Los usuarios comunes de la PC no pueden leer ni cambiar `C:\Gesti
 - Internet durante la instalación (paquetes de Python, Caddy y NSSM).
 
 El instalador detecta el puerto de PostgreSQL, las DLL de GDAL/GEOS (QGIS o PostGIS) y Python.
-Pregunta la sede (`PLANTA-BAJA`, `PISO-4` o `PISO-3`; o con `-Sede`) y crea la identidad de
-Licencias de esa PC: UUID, sede y clave privada en `C:\GestionRH\config`.
 
 ## Instalación
 
@@ -107,16 +105,14 @@ Start-Service GestionRH-web
 
 Los avisos sobre la extensión `postgis` o `spatial_ref_sys` (son del superusuario) se pueden ignorar.
 
-## Varias sedes
+## Pasar los datos de otra instalación
 
-Las bases deben salir de **una misma copia** (cada trámite tiene un identificador que se
-conserva al copiar):
+Un solo servidor atiende a Piso 4 y Planta baja (D39). Para llevarle los datos de otra PC:
 
-1. En la PC que tiene los datos: `.\instalar.ps1 -CopiarDatos` y luego `.\respaldar.ps1`.
-2. En las otras: `.\instalar.ps1` (sin datos) y «Restaurar un respaldo» con esos archivos.
+1. En la PC que tiene los datos: `.\respaldar.ps1`.
+2. En el servidor nuevo: `.\instalar.ps1` (sin datos) y «Restaurar un respaldo» con esos archivos.
 
-El `.env` y la clave de cada PC son propios: no se copian. Los respaldos **no incluyen la clave**;
-si una PC se reinstala tendrá una nueva y habrá que volver a registrar ese destino en los celulares.
+El `.env` de cada PC es propio: no se copia.
 
 ## A tener en cuenta
 

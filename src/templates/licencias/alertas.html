@@ -14,13 +14,17 @@
 <div class="cabecera-licencias">
   <h1>Alertas</h1>
   <div class="acciones-licencias">
+    {% if ve_plazos %}<a class="boton secundario" href="{% url 'licencias:plazos' %}" title="Días de cada categoría, base legal, feriados y préstamo de carpetas">Plazos y alertas</a>{% endif %}
     <a class="boton secundario" href="?excel=1" title="Vencidos, por vencer y documento anual no presentado">Descargar Excel</a>
   </div>
 </div>
 {% if not configuradas %}
   <p class="mensaje aviso">Ninguna categoría tiene <strong>días</strong> configurados, así que todavía no hay vencidos ni por vencer.
-    {% if administra_licencias %}Complételos en <a href="{% url 'licencias:configuracion' %}">Configuración</a>
+    {% if administra_licencias %}Complételos en <a href="{% url 'licencias:plazos' %}">Plazos y alertas</a>
     (primero, en <a href="{% url 'licencias:revision' %}">Revisión de datos</a>, asigne lo escrito en la planilla a sus categorías).{% else %}Los configura el Administrador de licencias.{% endif %}</p>
+{% elif sin_plazo %}
+  <p class="tenue">{{ sin_plazo }} categoría{{ sin_plazo|pluralize }} sin plazo configurado (no alerta{{ sin_plazo|pluralize:"n" }}): ver
+    <a href="{% url 'licencias:plazos' %}">Plazos y alertas</a>.</p>
 {% endif %}
 
 <nav class="pestanas-proyecto" aria-label="Alertas">
@@ -72,6 +76,22 @@
     </nav>
     {% endif %}
 
+  {% elif seccion == "carpetas" %}
+    <p class="tenue">Carpetas prestadas hace más de {{ dias_prestamo }} días sin devolver (el plazo se fija en
+      <a href="{% url 'licencias:plazos' %}">Plazos y alertas</a>). Ver todas en <a href="{% url 'licencias:carpetas' %}">Carpetas</a>.</p>
+    <div class="tabla-desplazable">
+    <table class="tabla">
+      <thead><tr><th>AOP</th><th>Prestada a</th><th>Desde</th><th class="num">Días fuera</th><th>Motivo</th></tr></thead>
+      <tbody>
+      {% for p, dias in carpetas %}
+        <tr class="vencido"><td><a href="{% url 'licencias:aop' p.aop_id %}">{{ p.aop.nombre }}</a></td>
+          <td>{{ p.solicitante }} ({{ p.get_tipo_display }})</td><td>{{ p.fecha_prestamo|date:"d/m/Y" }}</td>
+          <td class="num">{{ dias }}</td><td>{{ p.motivo }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="tenue">Ninguna carpeta fuera de plazo.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+
   {% elif seccion == "anuales" %}
     <p class="tenue">AOP que presentaron un documento anual (tipos con periodicidad «Anual» en Configuración, p. ej. IMA) en
       {{ anio|add:"-1" }} y todavía no en {{ anio }}.</p>
@@ -91,7 +111,8 @@
 
   {% else %}
     <p><strong>{{ por_revisar }}</strong> trámites tienen una categoría, tipo de documento o tipo de ingreso escrito de una forma que no
-      está en la configuración. Esos trámites no generan alertas hasta que se asigne su valor.</p>
+      está en la configuración (no generan alertas hasta que se asigne su valor) o quedaron <strong>marcados por revisar</strong>
+      (Alta, Media o Baja) al importar las licencias aprobadas.</p>
     <p><a class="boton" href="{% url 'licencias:revision' %}">Ir a Revisión de datos</a></p>
   {% endif %}
 </section>

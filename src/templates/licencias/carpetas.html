@@ -1,0 +1,73 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Carpetas — Licencias{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:inicio' %}">← Trámites</a></p>
+<h1>Carpetas</h1>
+<p class="tenue">Préstamos y devoluciones de las carpetas de las AOP. Para prestar una carpeta, ábrala desde la ficha de su AOP.
+  El plazo de préstamo es de {{ limite }} días (se cambia en «Plazos y alertas»).</p>
+
+<nav class="pestanas-proyecto" aria-label="Carpetas">
+  <a href="?vista=fuera" {% if vista != "movimientos" %}aria-current="page"{% endif %}>Fuera de biblioteca <span class="cuenta">{{ fuera|length }}</span></a>
+  <a href="?vista=movimientos" {% if vista == "movimientos" %}aria-current="page"{% endif %}>Movimientos</a>
+</nav>
+
+<section class="tarjeta-seccion">
+{% if vista == "movimientos" %}
+  <form class="filtros" method="get">
+    <input type="hidden" name="vista" value="movimientos">
+    <label>Desde <input type="date" name="desde" value="{{ filtros.desde }}"></label>
+    <label>Hasta <input type="date" name="hasta" value="{{ filtros.hasta }}"></label>
+    <label>Persona <input name="persona" value="{{ filtros.persona }}"></label>
+    <label>AOP <input name="aop" value="{{ filtros.aop }}"></label>
+    <label>Estado <select name="estado">
+      <option value="">Todas</option>
+      <option value="fuera" {% if filtros.estado == "fuera" %}selected{% endif %}>Fuera</option>
+      <option value="devueltas" {% if filtros.estado == "devueltas" %}selected{% endif %}>Devueltas</option>
+    </select></label>
+    <button class="boton secundario" type="submit">Filtrar</button>
+    <a class="boton secundario" href="?{{ parametros }}&amp;excel=1">Descargar Excel</a>
+  </form>
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>Préstamo</th><th>AOP</th><th>Solicitante</th><th>Motivo</th><th>CI/CE</th><th>Devolución</th><th class="num">Días</th><th>Registró / recibió</th></tr></thead>
+    <tbody>
+    {% for p, dias in movimientos %}
+      <tr><td>{{ p.fecha_prestamo|date:"d/m/Y" }}</td><td><a href="{% url 'licencias:aop' p.aop_id %}">{{ p.aop.nombre|truncatechars:60 }}</a></td>
+        <td>{{ p.solicitante }} ({{ p.get_tipo_display }})</td><td>{{ p.motivo }}</td><td>{{ p.ci_ce_informe }}</td>
+        <td>{% if p.fecha_devolucion %}{{ p.fecha_devolucion|date:"d/m/Y" }}{% else %}<strong>fuera</strong>{% endif %}</td>
+        <td class="num">{{ dias }}</td><td>{{ p.registrado_por }}{% if p.recibido_por %} / {{ p.recibido_por }}{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="8" class="tenue">Sin movimientos con esos filtros.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if movimientos|length == 500 %}<p class="tenue">Se muestran los 500 más recientes; el Excel trae todos.</p>{% endif %}
+{% else %}
+  {% if atrasadas %}<p class="mensaje error">{{ atrasadas }} carpeta{{ atrasadas|pluralize }} pasó{{ atrasadas|pluralize:"aron" }} el plazo de {{ limite }} días.</p>{% endif %}
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>AOP</th><th>La tiene</th><th>Desde</th><th class="num">Días fuera</th><th>Motivo</th><th>CI/CE</th><th></th></tr></thead>
+    <tbody>
+    {% for p, dias in fuera %}
+      <tr {% if dias > limite %}class="vencido"{% endif %}>
+        <td><a href="{% url 'licencias:aop' p.aop_id %}">{{ p.aop.nombre|truncatechars:70 }}</a></td>
+        <td>{{ p.solicitante }} ({{ p.get_tipo_display }})</td><td>{{ p.fecha_prestamo|date:"d/m/Y" }}</td>
+        <td class="num">{{ dias }}</td><td>{{ p.motivo }}</td><td>{{ p.ci_ce_informe }}</td>
+        <td>{% if puede_prestar %}<form method="post" action="{% url 'licencias:devolver_carpeta' p.pk %}" class="en-linea">{% csrf_token %}
+          <input type="hidden" name="volver" value="carpetas"><button class="boton secundario" type="submit">Devuelta hoy</button></form>{% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="7" class="tenue">Todas las carpetas están en la biblioteca.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% endif %}
+</section>
+{% endblock %}

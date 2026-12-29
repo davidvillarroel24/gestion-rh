@@ -24,11 +24,6 @@ $PuertoWeb = 8000                 # solo escucha en 127.0.0.1; desde la red se e
 # --- PostgreSQL 17 (con PostGIS). El puerto cambia de una PC a otra: ver Get-PuertoPostgres ---
 $PgBin     = 'C:\Program Files\PostgreSQL\17\bin'
 
-# --- Clave privada de intercambio de Licencias (una por PC, fuera del repositorio) ---
-$ClaveDir  = Join-Path $Raiz 'config'
-$ClaveLic  = Join-Path $ClaveDir 'licencias-clave-privada.pem'
-$SedesLic  = 'PLANTA-BAJA', 'PISO-4', 'PISO-3'
-
 # Puerto de PostgreSQL 17: lo anota su instalador en el registro; si no, está en postgresql.conf.
 function Get-PuertoPostgres {
     $reg = Get-ItemProperty 'HKLM:\SOFTWARE\PostgreSQL\Services\postgresql-x64-17' -ErrorAction SilentlyContinue
@@ -68,29 +63,6 @@ function Find-Python([string]$Origen) {
         }
     }
     throw 'No se encontró Python 3.13 ni 3.12; instálelo o indique -Python.'
-}
-
-# Pregunta la sede de esta PC.
-function Read-Sede {
-    Write-Host ''
-    Write-Host '¿En qué sede está esta PC?'
-    for ($i = 0; $i -lt $SedesLic.Count; $i++) { Write-Host "  $($i + 1). $($SedesLic[$i])" }
-    do { $n = (Read-Host "Número (1-$($SedesLic.Count))") -as [int] } until ($n -ge 1 -and $n -le $SedesLic.Count)
-    $SedesLic[$n - 1]
-}
-
-# Agrega al .env la identidad de Licencias que falte. Lo que ya está escrito no se cambia.
-function Add-IdentidadLicencias([string]$ruta, [string]$Sede) {
-    $actual = Read-ArchivoEnv $ruta
-    $nuevos = [ordered]@{
-        LICENCIAS_INSTANCIA_ID  = [guid]::NewGuid().ToString()
-        LICENCIAS_SEDE          = $Sede
-        LICENCIAS_CLAVE_PRIVADA = $ClaveLic
-    }
-    $lineas = @($nuevos.Keys | Where-Object { -not $actual[$_] } | ForEach-Object { "$_=$($nuevos[$_])" })
-    if (-not $lineas) { return }
-    $texto = [IO.File]::ReadAllText($ruta).TrimEnd()
-    Write-TextoUtf8 $ruta (($texto, '', '# Identidad de esta PC para el intercambio de Licencias', ($lineas -join "`r`n")) -join "`r`n")
 }
 
 function Test-Admin {

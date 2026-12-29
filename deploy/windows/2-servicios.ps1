@@ -150,10 +150,6 @@ Invoke-Programa icacls.exe ($envAcl + '/Q')
 $respAcl = @($Respaldos, '/inheritance:r', '/grant:r', "${adm}:(OI)(CI)F", "${sys}:(OI)(CI)F")
 if ($Operador) { $respAcl += "*${sidOp}:(OI)(CI)M" }
 Invoke-Programa icacls.exe ($respAcl + '/Q')
-# Clave de intercambio: la lee el servicio web; ni Caddy ni el operador.
-if (Test-Path $ClaveDir) {
-    Invoke-Programa icacls.exe @($ClaveDir, '/inheritance:r', '/grant:r', "${adm}:(OI)(CI)F", "${sys}:(OI)(CI)F", "${web}:(OI)(CI)R", '/Q')
-}
 # El entorno de Python apunta al Python base: el servicio necesita leerlo.
 $pyHome = ((Get-Content (Join-Path $Venv 'pyvenv.cfg') | Where-Object { $_ -match '^home\s*=' }) -split '=', 2)[1].Trim()
 Invoke-Programa icacls.exe @($pyHome, '/grant', "${web}:(OI)(CI)RX", '/Q')

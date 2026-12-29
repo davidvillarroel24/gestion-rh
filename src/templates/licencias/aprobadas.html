@@ -1,0 +1,75 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Licencias aprobadas{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:importar' %}">← Importar y descargar</a></p>
+<header class="cabecera-licencias">
+  <h1>Licencias aprobadas: {{ imp.nombre_archivo }}</h1>
+  {% if imp.estado == "pendiente" %}<a class="boton secundario" href="?excel=1">Descargar la revisión (Excel)</a>{% endif %}
+</header>
+
+<section class="tarjeta-seccion">
+  {% if imp.estado == "pendiente" %}
+    <p class="tenue">Todavía no se guardó nada. Cada licencia se vincula a su AOP y a su trámite; lo dudoso se importa igual y queda
+      «por revisar» con prioridad <strong>Alta</strong> (la AOP), <strong>Media</strong> (ubicación o datos distintos de los que ya había)
+      o <strong>Baja</strong> (vínculos por número, sin coordenadas). Después se revisan en «Revisión de datos» y la importación se
+      puede revertir.</p>
+  {% else %}
+    <p>{{ imp.get_estado_display }} el {{ imp.aplicada_en|date:"d/m/Y H:i" }} por {{ imp.usuario }}.
+      Trámites nuevos: <strong>{{ resumen.creados }}</strong>; completados: <strong>{{ resumen.actualizados }}</strong>.</p>
+    <p><a class="boton secundario" href="{% url 'licencias:revision' %}?seccion=marcados">Ver los marcados por revisar</a>
+       <a class="boton secundario" href="{% url 'licencias:mapa' %}">Ver el mapa de licencias</a></p>
+  {% endif %}
+  <ul class="resumen-aprobadas">
+    <li>Licencias en la planilla: <strong>{{ resumen.filas }}</strong>{% if resumen.repetidas %} ({{ resumen.repetidas }} repetida{{ resumen.repetidas|pluralize }}, se omite{{ resumen.repetidas|pluralize:"n" }}){% endif %}</li>
+    <li>AOP existentes: <strong>{{ resumen.aop_existentes }}</strong> · AOP nuevas: <strong>{{ resumen.aop_nuevas }}</strong></li>
+    <li>Trámites que se completan: <strong>{{ resumen.tramites_existentes }}</strong> · trámites nuevos: <strong>{{ resumen.tramites_nuevos }}</strong></li>
+    <li>Con ubicación en el mapa: <strong>{{ resumen.con_ubicacion }}</strong></li>
+    <li>Por revisar: <span class="prioridad alta">Alta {{ resumen.revisar.alta }}</span>
+      <span class="prioridad media">Media {{ resumen.revisar.media }}</span>
+      <span class="prioridad baja">Baja {{ resumen.revisar.baja }}</span></li>
+  </ul>
+  {% if imp.estado == "pendiente" %}
+  <form method="post" class="acciones-formulario">{% csrf_token %}
+    <button class="boton" type="submit" name="accion" value="importar">Importar</button>
+    <button class="boton secundario" type="submit" name="accion" value="descartar" formnovalidate>Descartar</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if licencias is not None %}
+<section class="tarjeta-seccion">
+  <h2>Detalle por fila</h2>
+  <p class="filtros-rapidos">Ver:
+    <a href="?" {% if not ver %}class="activo"{% endif %}>Todas</a> ·
+    <a href="?ver=alta" {% if ver == "alta" %}class="activo"{% endif %}>Alta</a> ·
+    <a href="?ver=media" {% if ver == "media" %}class="activo"{% endif %}>Media</a> ·
+    <a href="?ver=baja" {% if ver == "baja" %}class="activo"{% endif %}>Baja</a> ·
+    <a href="?ver=ok" {% if ver == "ok" %}class="activo"{% endif %}>Sin observaciones</a></p>
+  <div class="tabla-desplazable">
+  <table class="tabla">
+    <thead><tr><th>Fila</th><th>AOP</th><th>Licencia</th><th>Qué se hace</th><th>Por revisar</th></tr></thead>
+    <tbody>
+    {% for x in licencias %}
+      <tr>
+        <td>{{ x.fila }}</td>
+        <td>{{ x.aop_nombre }}{% if x.aop and x.aop.nombre != x.aop_nombre %}<br><small class="tenue">→ <a href="{% url 'licencias:aop' x.aop.pk %}">#{{ x.aop.pk }} {{ x.aop.nombre }}</a></small>{% endif %}</td>
+        <td>{{ x.categoria|default:"—" }}<br><small class="tenue">{{ x.codigo }}{% if x.fecha %} · {{ x.fecha|date:"d/m/Y" }}{% endif %}</small></td>
+        <td>{{ x.accion }}{% if not x.punto and not x.duplicada %}<br><small class="tenue">sin punto en el mapa</small>{% endif %}</td>
+        <td>{% if x.prioridad %}<span class="prioridad {{ x.prioridad }}">{{ x.prioridad|capfirst }}</span> {{ x.motivos }}{% else %}—{% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="5" class="tenue">Ninguna fila con ese filtro.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

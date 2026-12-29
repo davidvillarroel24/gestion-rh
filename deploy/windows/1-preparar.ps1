@@ -9,14 +9,13 @@
     - Crea deploy\.env de producción (DEBUG apagado, secretos nuevos).
     - Crea la base y el usuario de PostgreSQL de producción (distintos de los de desarrollo).
     - Aplica migraciones, carga los límites territoriales y junta los archivos estáticos.
-    - Da a la PC su identidad para el intercambio de Licencias (sede, UUID y clave privada).
 
     Detecta solo el puerto de PostgreSQL, las DLL de GDAL/GEOS y Python.
-    Se puede volver a correr: lo que ya existe no se toca (la base, el .env y la clave no se recrean).
+    Se puede volver a correr: lo que ya existe no se toca (la base y el .env no se recrean).
 
 .EXAMPLE
-    .\1-preparar.ps1                     # pregunta la sede; nombre de la PC e IP actual
-    .\1-preparar.ps1 -Sede PISO-4 -Nombre gestionrh.cochabamba.gob.bo -IP 10.10.4.25
+    .\1-preparar.ps1                     # nombre de la PC e IP actual
+    .\1-preparar.ps1 -Nombre gestionrh.cochabamba.gob.bo -IP 10.10.4.25
 #>
 param(
     # Nombre con el que se entrará. Por defecto, el nombre de esta PC.
@@ -30,21 +29,11 @@ param(
     # Por defecto, el puerto en que esté instalado PostgreSQL 17.
     [int]$PgPuerto,
     [string]$Base = 'gestionrh_prod',
-    [string]$UsuarioBase = 'gestionrh_prod',
-    # PLANTA-BAJA, PISO-4 o PISO-3. Si falta y la PC aún no la tiene, se pregunta.
-    [string]$Sede
+    [string]$UsuarioBase = 'gestionrh_prod'
 )
 
 . "$PSScriptRoot\comun.ps1"
 Assert-Admin
-if ($Sede -and $Sede -notin $SedesLic) { throw "La sede debe ser una de: $($SedesLic -join ', ')." }
-$sedeGuardada = (Read-ArchivoEnv $EnvProd)['LICENCIAS_SEDE']
-if ($sedeGuardada) {
-    if ($Sede -and $Sede -ne $sedeGuardada) { Write-Warning "Esta PC ya es $sedeGuardada; no se cambia (ver $EnvProd)." }
-    $Sede = $sedeGuardada
-} elseif (-not $Sede) {
-    $Sede = Read-Sede
-}
 
 Write-Paso 'Verificando requisitos'
 if (-not $IP) { $IP = Get-IPLocal }
@@ -52,7 +41,7 @@ Write-Host "    Nombre: $($Nombre -join ', ')   IP: $IP"
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'No se encontró git.' }
 if (-not $Python) { $Python = Find-Python $Origen }
 if (-not $PgPuerto) { $PgPuerto = Get-PuertoPostgres }
-Write-Host "    Sede: $Sede   PostgreSQL: puerto $PgPuerto"
+Write-Host "    PostgreSQL: puerto $PgPuerto"
 if (-not (Test-Path $Python)) { throw "No existe $Python" }
 $psql = Join-Path $PgBin 'psql.exe'
 if (-not (Test-Path $psql)) { throw "No existe $psql (ajuste `$PgBin en comun.ps1)." }
@@ -121,7 +110,6 @@ GEOS_LIBRARY_PATH=$geos
     $creado = $true
     Write-Host "    Creado: $EnvProd"
 }
-Add-IdentidadLicencias $EnvProd $Sede
 $envp = Read-ArchivoEnv $EnvProd
 
 Write-Paso "Base de datos $($envp['POSTGRES_DB']) en PostgreSQL (puerto $($envp['DB_PORT']))"
@@ -157,18 +145,6 @@ New-Item -ItemType Directory -Force $Media | Out-Null
 Invoke-Manage @('migrate', '--noinput')
 Invoke-Manage @('cargar_limites', '--si-vacio')
 Invoke-Manage @('collectstatic', '--noinput', '--verbosity', '0')
-
-Write-Paso 'Clave de intercambio de Licencias'
-if (Test-Path $envp['LICENCIAS_CLAVE_PRIVADA']) {
-    Write-Host '    Ya existe; no se cambia (los celulares y las otras sedes la conocen).'
-} else {
-    New-Item -ItemType Directory -Force (Split-Path $envp['LICENCIAS_CLAVE_PRIVADA']) | Out-Null
-    # Solo administradores y sistema; 2-servicios.ps1 da lectura al servicio web.
-    if (Test-Path $ClaveDir) {
-        Invoke-Programa icacls.exe @($ClaveDir, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '/Q')
-    }
-    Invoke-Manage @('generar_clave_intercambio')
-}
 
 Write-Paso 'Revisión de seguridad de Django (check --deploy)'
 Invoke-Manage @('check', '--deploy')

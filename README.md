@@ -129,7 +129,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml down -v
 
 ## Licencias ambientales (área de Fiscalización)
 
-`/licencias/` — sin mapa (D31). Roles propios, separados de proyectos (D32): **Administrador de licencias** (todas las columnas, papelera y configuración) y **Funcionario de licencias** (recepción). El Administrador de proyectos no entra; el superusuario ve todo. Quien solo tiene roles de licencias entra directo a su tabla y no ve el visor.
+`/licencias/` — con mapa de licencias desde D43 (antes, sin mapa: D31). Roles propios, separados de proyectos (D32): **Administrador de licencias** (todas las columnas, papelera y configuración) y **Funcionario de licencias** (recepción). El Administrador de proyectos no entra; el superusuario ve todo. Quien solo tiene roles de licencias entra directo a su tabla y no ve el visor.
 
 **Cómo entrar**: el superusuario entra al visor; desde ahí, pestaña **Administración → Licencias ambientales → Trámites / Configuración**, o desde la barra superior de cualquier otra página (Reportes, Importaciones, Usuarios) → «Licencias». Un usuario con rol de licencias entra directo a `/licencias/`.
 
@@ -152,104 +152,45 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml down -v
 
 ## Pendientes del proyecto
 
-Revisión del **2026-12-28**, comparando [docs/diseno.md](docs/diseno.md) y el plan de la PWA con el código (sin ejecutar pruebas en esa revisión).
+Desde el **2026-12-29** el trabajo sigue el plan [docs/plan_licencias_servidor_unico.md](docs/plan_licencias_servidor_unico.md) (decisiones D39–D45): Licencias en **un solo servidor web** para Piso 4 y Planta baja (waitress + Caddy), sin PWA; JESUS-UGA queda en Piso 3, independiente, y más adelante se le quitan las Licencias.
 
-Los reportes de **proyectos** están hechos (tarjetas, gráficas, curva S, indicadores, alertas, Excel, ficha técnica e imagen del mapa). Licencias tiene alertas y descarga en Excel, pero le falta el resumen.
+### Desarrollo (en orden)
 
-### Desarrollo
+- [x] **Fase 1**: quitar la PWA y el intercambio entre sedes (migración `licencias/0010`).
+- [x] **Fase 2**: roles Administrador / **Director** / Funcionario; «Entregado al cliente / En curso»; desactivar cuentas y borrar con motivo.
+- [x] **Fase 3**: importar `LICENCIAS APROBADAS GESTION 2026 - UCyFA.xlsx` (sector, ubicación y código de licencia; lo dudoso queda «por revisar» con prioridad Alta, Media o Baja) y **mapa de licencias** (migración `licencias/0012`; Importar → «Licencias aprobadas», Revisión de datos → «Marcados por revisar», `/licencias/mapa/`).
+- [x] **Fase 4**: sección **«Plazos y alertas»** con base legal (`/licencias/plazos/`: días, hábiles/calendario, desde cuándo, aviso propio y base legal por categoría; periodicidad de documentos; feriados; plazo de préstamo; historial).
+- [x] **Fase 5**: préstamo y devolución de carpetas (ficha de la AOP, `/licencias/carpetas/` con movimientos en Excel, alerta «Carpetas fuera de plazo») y la «Hoja de registro de biblioteca» (imprimir/PDF y Excel). Migración `licencias/0013`.
+- [ ] Resumen de Licencias (11.6) y trámites dentro del proyecto (11.7).
 
-- [ ] **Resumen de Licencias** (`/licencias/resumen/`, etapa 11.6): ingresos por mes, pendientes por técnico y observados. **Siguiente recomendado.**
-- [ ] **Trámites dentro del proyecto** (etapa 11.7): en el panel del visor y en la ficha técnica.
-- [ ] **PWA**: ver «PWA de Licencias» más abajo (alta y edición sin conexión, QR, varios destinos, bloqueo por inactividad, conflictos, papelera e iconos PNG).
+### Servidor nuevo (Fase 6)
 
-### Verificación
-
-- [ ] Ejecutar `instalar.ps1` completo en una PC.
-- [ ] Probar el intercambio entre dos PCs y en un celular.
-- [ ] Probar la restauración de un respaldo.
-
-### Puesta en producción
-
-- [ ] Certificado de confianza en las PCs y celulares.
-- [ ] Copia de los respaldos fuera de la PC.
+- [ ] Instalar con `instalar.ps1` en la PC nueva y copiar los datos de JESUS-UGA.
+- [ ] Abrir el 443 a las redes de Piso 4 y Planta baja; nombre en el DNS.
+- [ ] Certificado de confianza en las PCs.
+- [ ] Copia de los respaldos fuera de la PC y prueba de restauración.
 - [ ] Aviso si el servicio o el respaldo fallan.
 - [ ] CSP: pasar de informe a bloqueo (`DJANGO_CSP_SOLO_INFORME=0`) con la consola del navegador limpia.
 - [ ] Capacitación y visto bueno del responsable de seguridad.
 
 ### Datos (a cargo del área)
 
-- [ ] Categorías con sus días: sin ellos no salen las alertas de vencidos.
-- [ ] Columnas de cada perfil de intercambio.
+- [ ] Días de cada tipo de licencia y documento, con su base legal (en «Plazos y alertas», cuando exista).
+- [ ] Revisar las filas «por revisar» de la importación de licencias aprobadas.
 - [ ] Datos incompletos o dudosos de proyectos (sección 15 del diseño).
-
-### Por resolver
-
-- [x] Transporte de los archivos `.sdlic`: **memoria USB institucional**, no WhatsApp (D38, 2026-12-28).
-- [x] Tres PCs, una por sede, registradas en `docs/diseno.md` (D37, 2026-12-28).
-- [ ] Qué PC corresponde a cada sede y si `JESUS-UGA` es una de ellas.
 
 ### Opcional
 
 - [ ] Láminas en PDF para el mapa, numeración de proyectos y mapas por colores (línea «Salida cartográfica» del diseño).
 
-## PWA de Licencias: estado y próximos pasos
-
-Revisión del **2026-12-26** sobre el commit `4095ca2`; correcciones del **2026-12-27**. Alcance y decisiones: [docs/plan_mvp_pwa_licencias.md](docs/plan_mvp_pwa_licencias.md).
-
-**Qué es**: cada sede (`PLANTA-BAJA`, `PISO-4`, luego `PISO-3`) tiene su instalación y su base. `/licencias/movil/` consulta trámites con conexión y exporta e importa archivos cifrados `.sdlic` que se llevan de una sede a otra en una memoria USB institucional (D38; no por WhatsApp ni servicios externos). Los permisos de cada perfil se configuran en Licencias → Configuración → intercambio.
-
-> **Todavía no usar con datos reales**: falta probar el ciclo completo entre dos instalaciones.
-
-### Corregido el 2026-12-27 (pruebas en `licencias/tests_sedes.py`)
-
-- Un paquete admite varios eventos del mismo tipo.
-- Un alta remota ya no borra ni reemplaza los datos de una AOP existente: completa lo vacío y anota lo distinto en el evento recibido (visible en la administración).
-- Un cambio de nombre de AOP conserva sus datos en el destino.
-- La ficha de la AOP y «Revisión de datos» generan eventos.
-- Los eventos pendientes se reintentan en cada importación, también al reimportar el mismo archivo.
-- Texto con codificación dañada.
-
-### Pendiente
-
-- [ ] **Papelera**: enviar o restaurar no se intercambia. Falta decidir si un borrado debe pasar a las otras sedes.
-- [ ] **Conflictos**: no hay pantalla para resolverlos ni para ver los datos que se conservaron.
-- [ ] Ediciones desde `/admin` (AOP, personas) y los datos de AOP que actualiza una carga de Excel sobre otros trámites no generan evento.
-
-### Orden recomendado
-
-1. Ciclo completo entre dos instalaciones reales: alta, exportar, importar, editar y devolver.
-2. Perfiles iniciales acordados con el área.
-3. Pantalla de conflictos y decisión sobre la papelera.
-4. QR, registro de destinos en la web y varios destinos por celular (hoy guarda uno).
-5. Alta y edición en el celular sin conexión: datos locales, cola de cambios, bloqueo por inactividad y caducidad.
-6. Piloto en Planta baja y Piso 4.
-
-### Antes de instalar en las sedes
-
-- **Las bases de las sedes deben salir de una misma copia.** La migración `licencias/0005` da a cada trámite un UUID aleatorio: si el historial se carga por separado, las ediciones no encuentran el trámite en la otra sede.
-- Cada instalación tiene su UUID, sede y clave: los crea el instalador ([deploy/windows/LEEME.md](deploy/windows/LEEME.md)). La clave no se copia entre PCs.
-- El celular debe confiar en el certificado de Caddy (`tls internal`) para instalar la PWA.
-- Los respaldos no incluyen la clave de intercambio. El instalador nuevo todavía no se ejecutó completo en una PC.
-- Falta agregar iconos PNG de 192 y 512 px (hoy solo SVG).
-- En el `.env`, `DJANGO_CSRF_TRUSTED_ORIGINS` debe llevar la dirección con la que se entra (`https://<IP>:8443`), no `0.0.0.0`; `Caddyfile.dev` trae la IP de la PC donde se probó.
-
 ### Retomar el desarrollo en otra PC
 
-Para instalar una sede basta `deploy\windows\instalar.ps1`. Para **desarrollar**: `deploy/.env` y la clave privada no están en git. Después de clonar:
+`deploy/.env` no está en git. Después de clonar:
 
 1. Instalar PostgreSQL 17, **PostGIS** y QGIS; crear rol y base (sección «Desarrollo en la PC sin Docker»).
 2. Crear el entorno: `python -m venv .venv` y `.venv\Scripts\pip install -r requirements.txt`.
-3. Copiar `deploy/.env.example` a `deploy/.env` y completar contraseñas, `DB_HOST`, `DB_PORT`, rutas de QGIS y:
-
-   ```env
-   LICENCIAS_INSTANCIA_ID=<UUID propio de esta PC>
-   LICENCIAS_SEDE=PISO-4
-   LICENCIAS_CLAVE_PRIVADA=C:\GestionRH\config\licencias-clave-privada.pem
-   ```
-
-   El UUID se genera con `python -c "import uuid; print(uuid.uuid4())"`.
-4. Crear la carpeta de la clave y, desde `src/`: `..\.venv\Scripts\python manage.py migrate` y `..\.venv\Scripts\python manage.py generar_clave_intercambio`.
-5. Comprobar `/licencias/api/intercambio/identidad/`: debe responder 200 con la clave pública.
+3. Copiar `deploy/.env.example` a `deploy/.env` y completar contraseñas, `DB_HOST`, `DB_PORT` y las rutas de QGIS.
+4. Desde `src/`: `..\.venv\Scripts\python manage.py migrate`.
 
 ## Importar y exportar
 

@@ -1,0 +1,93 @@
+{% extends "pagina.html" %}
+{% load static %}
+
+{% block titulo %}Plazos y alertas — Licencias{% endblock %}
+
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'proyectos/editar.css' %}">
+  <link rel="stylesheet" href="{% static 'licencias/licencias.css' %}">
+{% endblock %}
+
+{% block pagina %}
+<p class="migas"><a class="volver" href="{% url 'licencias:alertas' %}">← Alertas</a></p>
+<h1>Plazos y alertas</h1>
+<p class="tenue">Los días que fija la norma para cada categoría y documento, el aviso previo y el plazo de préstamo de carpetas.
+  Las alertas se calculan con lo que está aquí. {% if edita %}Cada cambio queda en el historial (quién, cuándo y el valor anterior).{% else %}Solo el Administrador de licencias puede cambiarlos.{% endif %}</p>
+{% if sin_plazo %}<p class="mensaje aviso">{{ sin_plazo }} categoría{{ sin_plazo|pluralize }} sin plazo configurado: no generan alertas
+  hasta que se completen sus días.</p>{% endif %}
+
+<nav class="pestanas-proyecto" aria-label="Secciones de plazos">
+  {% for clave, nombre in secciones %}
+    <a href="?seccion={{ clave }}" {% if clave == seccion %}aria-current="page"{% endif %}>{{ nombre }}</a>
+  {% endfor %}
+</nav>
+
+<section class="tarjeta-seccion">
+  <h2>{{ titulo_seccion }}</h2>
+  {% if historial is not None %}
+    <div class="tabla-desplazable">
+    <table class="tabla">
+      <thead><tr><th>Fecha</th><th>Usuario</th><th>Qué</th><th>Cambios</th></tr></thead>
+      <tbody>
+      {% for h in historial %}
+        <tr><td>{{ h.fecha|date:"d/m/Y H:i" }}</td><td>{{ h.usuario|default:"—" }}</td><td>{{ h.que }}</td><td class="cambios">{{ h.cambios }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="tenue">Sin cambios registrados.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% else %}
+  <form method="post" class="form-proyecto" novalidate>
+    {% csrf_token %}
+    <fieldset {% if not edita %}disabled{% endif %}>
+    {% if form %}
+      {% if form.non_field_errors %}<p class="mensaje error">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+      {% for campo in form %}
+        <label class="campo-plazo">{{ campo.label|capfirst }}{{ campo }}<small class="tenue">{{ campo.help_text }}</small>
+          {% for e in campo.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>
+      {% endfor %}
+    {% endif %}
+
+    {% if formset %}
+      {% if ayuda %}<p class="tenue">{{ ayuda }}</p>{% endif %}
+      {% if formset.non_form_errors %}<p class="mensaje error">{{ formset.non_form_errors|join:" " }}</p>{% endif %}
+      {{ formset.management_form }}
+      <div class="tabla-desplazable">
+      <table class="tabla tabla-editable" data-prefijo="{{ formset.prefix }}">
+        <thead><tr>
+          {% if con_nombre %}<th>Nombre</th>{% endif %}
+          {% for campo in formset.empty_form.visible_fields %}{% if campo.name != "DELETE" %}<th>{{ campo.label|capfirst }}</th>{% endif %}{% endfor %}
+          <th></th>
+        </tr></thead>
+        <tbody>
+        {% for f in formset %}
+          <tr class="fila{% if f.errors %} con-error{% endif %}">
+            {% if con_nombre %}<td><strong>{{ f.instance.nombre }}</strong>{% if f.instance.es_final %}<br><small class="tenue">final (no vence)</small>{% elif seccion == "categorias" and f.instance.dias is None %}<br><span class="prioridad media">sin plazo configurado</span>{% endif %}</td>{% endif %}
+            {% for campo in f.visible_fields %}{% if campo.name != "DELETE" %}
+              <td>{{ campo }}{% for e in campo.errors %}<small class="error">{{ e }}</small>{% endfor %}</td>
+            {% endif %}{% endfor %}
+            <td class="acciones-fila">{% for campo in f.hidden_fields %}{{ campo }}{% endfor %}
+              {% if f.DELETE %}<label class="borrar">{{ f.DELETE }} Borrar</label>{% endif %}</td>
+          </tr>
+        {% empty %}<tr><td colspan="8" class="tenue">No hay valores activos: agréguelos en Configuración.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if not con_nombre and edita %}
+        <template data-fila-vacia="{{ formset.prefix }}">{% include "proyectos/_fila.html" with f=formset.empty_form %}</template>
+        <button type="button" class="boton secundario" data-agregar="{{ formset.prefix }}">+ Agregar fila</button>
+      {% endif %}
+    {% endif %}
+    </fieldset>
+    {% if edita %}<div class="acciones-guardar"><button class="boton" type="submit">Guardar</button></div>{% endif %}
+  </form>
+  {% endif %}
+</section>
+<style>
+  .campo-plazo { display: flex; flex-direction: column; gap: 4px; max-width: 520px; margin-bottom: 10px; }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'proyectos/editar.js' %}"></script>
+{% endblock %}

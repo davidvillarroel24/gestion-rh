@@ -27,6 +27,8 @@
       {% if form.rol %}<label>{{ form.rol.label }}{{ form.rol }}{% for e in form.rol.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>{% endif %}
       {% if form.rol_licencias %}<label>{{ form.rol_licencias.label }}{{ form.rol_licencias }}{% for e in form.rol_licencias.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>{% endif %}
       <label class="casilla">{{ form.is_active }} {{ form.is_active.label }}{% for e in form.is_active.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>
+      {% if usuario %}<label>{{ form.motivo_estado.label }} (al desactivar o reactivar){{ form.motivo_estado }}
+        <small class="tenue">{{ form.motivo_estado.help_text }}</small>{% for e in form.motivo_estado.errors %}<small class="error">{{ e }}</small>{% endfor %}</label>{% endif %}
     </div>
     <p class="tenue ayuda-roles">Al iniciar sesión: con rol en proyectos entra al <strong>visor</strong>; solo con rol en licencias entra directo a <strong>Licencias</strong> (sin mapa); con los dos, al visor, con el botón de Licencias.</p>
     <ul class="tenue ayuda-roles">
@@ -92,7 +94,7 @@
     <thead><tr><th>Fecha</th><th>Evento</th><th>IP</th><th>Navegador</th></tr></thead>
     <tbody>
     {% for a in accesos %}
-      <tr><td>{{ a.fecha|date:"d/m/Y H:i" }}</td><td>{{ a.get_evento_display }}{% if a.actor %} (por {{ a.actor }}){% endif %}</td>
+      <tr><td>{{ a.fecha|date:"d/m/Y H:i" }}</td><td>{{ a.get_evento_display }}{% if a.actor %} (por {{ a.actor }}){% endif %}{% if a.motivo %}<br><small>Motivo: {{ a.motivo }}</small>{% endif %}</td>
         <td>{{ a.ip|default:"—" }}</td><td class="tenue">{{ a.navegador|truncatechars:70 }}</td></tr>
     {% empty %}<tr><td colspan="4" class="tenue">Sin accesos registrados.</td></tr>{% endfor %}
     </tbody>

@@ -9,6 +9,8 @@ Formularios de licencias (etapa 11.3): agregar y editar trámites, ficha de la A
 """
 
 from django import forms
+from django.conf import settings
+from django.contrib.gis.geos import Point
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -25,14 +27,15 @@ from core.texto import normalizar, similitud
 from proyectos.models import Proyecto
 from territorio.models import Municipio
 
-from . import carga, tabla
-from .models import AOP, Categoria, TipoDocumentoAmbiental, TipoIngreso, Tramite
+from . import carga, carpetas, tabla
+from .models import AOP, Categoria, Sector, TipoDocumentoAmbiental, TipoIngreso, Tramite
 
 # Campo del formulario -> columna de la tabla que lo habilita (si el rol no ve la columna, no ve el campo).
 CAMPOS_TRAMITE = [
     ("numero", "numero"), ("numero_asignado", "numero_asignado"), ("fecha_presentacion", "fecha_presentacion"),
     ("tipo_documento", "tipo_documento"), ("gestion_documento", "gestion_documento"), ("tipo_ingreso", "tipo_ingreso"),
     ("tecnico", "tecnico"), ("legal", "legal"), ("categoria", "categoria"), ("fecha_resultado", "fecha_resultado"),
+    ("codigo_licencia", "codigo_licencia"),
     ("entregado", "entregado"), ("fecha_recepcion", "fecha_recepcion"), ("nro_recepcion", "nro_recepcion"),
     ("observaciones", "observaciones"),
 ]
@@ -207,10 +210,6 @@ class TramiteForm(DatosAOP, forms.ModelForm):
 
     def save(self, usuario):
         tramite = super().save(commit=False)
-        instantanea_anterior = None
-        if tramite.pk:
-            from .eventos import instantanea_tramite
-            instantanea_anterior = instantanea_tramite(Tramite.objects.get(pk=tramite.pk))
         if self.aop is None:
             self.aop = AOP(nombre=self.aop_nueva)
         self.guardar_en(self.aop)
@@ -219,7 +218,8 @@ class TramiteForm(DatosAOP, forms.ModelForm):
             tramite.proyecto = self.proyecto
         if not tramite.pk:
             tramite.registrado_por = usuario
-        tramite.save(intercambio_actor=usuario, intercambio_antes=instantanea_anterior)
+        tramite._history_user = usuario
+        tramite.save()
         return tramite
 
 
@@ -243,6 +243,48 @@ class AOPForm(DatosAOP, forms.ModelForm):
         if otra:
             raise forms.ValidationError(f"Ya existe la AOP «{otra.nombre}».")
         return nombre
+
+
+class UbicacionForm(forms.Form):
+    """Sector y punto de la AOP para el mapa de licencias (D43): UTM (la zona 19 o 20 se elige sola) o un clic en el mapa."""
+
+    sector = forms.ModelChoiceField(Sector.objects.filter(activo=True), required=False, empty_label="—")
+    este = forms.CharField(label="Este (UTM)", required=False, max_length=40)
+    norte = forms.CharField(label="Norte (UTM)", required=False, max_length=40)
+    latitud = forms.FloatField(required=False, widget=forms.HiddenInput)
+    longitud = forms.FloatField(required=False, widget=forms.HiddenInput)
+    quitar = forms.BooleanField(label="Quitar la ubicación", required=False)
+
+    def __init__(self, *args, aop, **kwargs):
+        super().__init__(*args, initial={"sector": aop.sector_id}, **kwargs)
+        self.aop = aop
+        self.avisos = []
+
+    def clean(self):
+        from .aprobadas import Territorio, ubicar
+        datos = super().clean()
+        datos["punto"] = self.aop.ubicacion
+        if datos.get("quitar"):
+            datos["punto"] = None
+        elif datos.get("este") or datos.get("norte"):
+            punto, avisos = ubicar(datos.get("este"), datos.get("norte"), self.aop.municipios.first(), Territorio())
+            if punto is None:
+                raise forms.ValidationError("; ".join(m for _, m in avisos) or "Coordenada no válida.")
+            datos["punto"], self.avisos = punto, [m for _, m in avisos]
+        elif datos.get("latitud") is not None and datos.get("longitud") is not None:
+            punto = Point(datos["longitud"], datos["latitud"], srid=4326)
+            if Territorio().donde(punto) is None:
+                raise forms.ValidationError("El punto está fuera del departamento.")
+            datos["punto"] = punto
+        return datos
+
+    def guardar(self, usuario):
+        aop = self.aop
+        aop.sector = self.cleaned_data.get("sector")
+        aop.ubicacion = self.cleaned_data["punto"]
+        aop._history_user = usuario
+        aop._change_reason = "Ubicación y sector"
+        aop.save()
 
 
 # ---------------------------------------------------------------- utilidades de las vistas
@@ -295,6 +337,8 @@ def historial(qs, limite=100):
                 cambios = ""
             if not cambios:
                 continue
+        if r.history_change_reason:
+            cambios = f"{r.history_change_reason}. {cambios}".strip(". ") if cambios else r.history_change_reason
         filas.append({"fecha": r.history_date, "usuario": r.history_user,
                       "accion": {"+": "Creado", "~": "Modificado", "-": "Eliminado"}[r.history_type], "cambios": cambios})
     return filas
@@ -369,7 +413,13 @@ def papelera(request, pk, accion):
     if accion not in ("eliminar", "restaurar"):
         raise Http404
     t = get_object_or_404(Tramite, pk=pk)
+    motivo = " ".join(request.POST.get("motivo", "").split())[:100]
+    if not motivo:
+        messages.error(request, "Escriba el motivo: queda en el historial del trámite.")
+        return redirect("licencias:tramite", t.pk)
     t.eliminado = accion == "eliminar"
+    t._history_user = request.user
+    t._change_reason = f"{'A la papelera' if t.eliminado else 'Restaurado'}: {motivo}"
     t.save()
     if t.eliminado:
         messages.success(request, f"Trámite #{t.pk} enviado a la papelera. Se puede restaurar desde la pestaña Papelera.")
@@ -382,13 +432,20 @@ def papelera(request, pk, accion):
 def ficha_aop(request, pk):
     usuario = request.user
     _solo_licencias(usuario)
-    aop = get_object_or_404(AOP.objects.select_related("representante", "consultor"), pk=pk, eliminado=False)
+    aop = get_object_or_404(AOP.objects.select_related("representante", "consultor", "sector"), pk=pk, eliminado=False)
     puede_editar = usuario.has_perm("licencias.change_aop")
-    form = AOPForm(request.POST if request.method == "POST" and puede_editar else None, instance=aop, usuario=usuario)
+    es_ubicacion = request.method == "POST" and request.POST.get("accion") == "ubicacion" and puede_editar
+    ubicacion = UbicacionForm(request.POST if es_ubicacion else None, aop=aop)
+    if es_ubicacion:
+        if ubicacion.is_valid():
+            ubicacion.guardar(usuario)
+            for aviso in ubicacion.avisos:
+                messages.warning(request, aviso)
+            messages.success(request, "Ubicación y sector guardados.")
+            return redirect("licencias:aop", aop.pk)
+    form = AOPForm(request.POST if request.method == "POST" and puede_editar and not es_ubicacion else None, instance=aop, usuario=usuario)
     if request.method == "POST" and puede_editar and form.is_valid():
-        from .eventos import registrar_cambios
-        with registrar_cambios(aop.tramites.values_list("pk", flat=True), usuario):
-            form.guardar_en(form.save(commit=False))
+        form.guardar_en(form.save(commit=False))
         messages.success(request, "Datos de la AOP guardados (valen para todos sus trámites).")
         return redirect("licencias:aop", aop.pk)
     columnas = [c for c in tabla.columnas_visibles(usuario) if c not in ("aop", "municipios", "representante", "consultor", "telefono")]
@@ -397,7 +454,8 @@ def ficha_aop(request, pk):
                                                                    "registrado_por", "aop__representante", "aop__consultor")
                 .prefetch_related("aop__municipios").order_by("-fecha_presentacion", "-id"))
     return render(request, "licencias/aop.html", {
-        "aop": aop, "form": form, "puede_editar": puede_editar, "parecidas": aops_parecidas(aop.nombre, excluir=aop.pk),
+        "aop": aop, "form": form, "puede_editar": puede_editar, "ubicacion": ubicacion,
+        "mapas_base": settings.MAPAS_BASE, **carpetas.contexto_ficha(aop, usuario), "parecidas": aops_parecidas(aop.nombre, excluir=aop.pk),
         "encabezados": [tabla.TITULOS[c] for c in columnas],
         "filas": [(t, estado, valores) for t, estado, valores in tabla.filas(tramites, columnas, ctx)],
         "historial": historial(aop.history.all()), **_sugerencias()})

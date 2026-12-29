@@ -17,6 +17,7 @@ TECNICO = "Técnico de unidad"
 ENCARGADO_MUNICIPAL = "Encargado municipal"
 FUNCIONARIO_LICENCIAS = "Funcionario de licencias"
 ADMIN_LICENCIAS = "Administrador de licencias"
+DIRECTOR_LICENCIAS = "Director de licencias"
 CONSULTA = "Consulta"
 
 VER = ["view"]
@@ -59,6 +60,14 @@ ROLES = {
         "licencias.*": VER,
         "licencias.aop": EDITAR,
         "licencias.tramite": EDITAR,
+        "licencias.prestamocarpeta": EDITAR,
+        "proyectos.proyecto": VER,
+    },
+    # Director (D40): ve todo y saca informes; no crea, no edita, no borra.
+    DIRECTOR_LICENCIAS: {
+        "territorio.*": VER,
+        "core.persona": VER,
+        "licencias.*": VER,
         "proyectos.proyecto": VER,
     },
     ADMIN_LICENCIAS: {

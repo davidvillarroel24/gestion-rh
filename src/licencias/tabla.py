@@ -20,19 +20,27 @@ TITULOS = dict(COLUMNAS)
 ORDEN = {"id": "id", "numero": "numero", "numero_asignado": "numero_asignado", "fecha_presentacion": "fecha_presentacion",
          "aop": "aop__nombre", "tipo_documento": "tipo_documento__nombre", "tipo_ingreso": "tipo_ingreso__nombre",
          "tecnico": "tecnico", "legal": "legal", "categoria": "categoria__nombre", "fecha_resultado": "fecha_resultado",
-         "fecha_recepcion": "fecha_recepcion", "representante": "aop__representante__nombre", "consultor": "aop__consultor__nombre"}
+         "fecha_recepcion": "fecha_recepcion", "codigo_licencia": "codigo_licencia", "sector": "aop__sector__nombre",
+         "representante": "aop__representante__nombre", "consultor": "aop__consultor__nombre"}
 # Filtros que dependen de una columna: si el rol no la ve, tampoco puede filtrar por ella.
 FILTRO_COLUMNA = {"tipo_documento": "tipo_documento", "categoria": "categoria", "tipo_ingreso": "tipo_ingreso",
                   "tecnico": "tecnico", "legal": "legal", "municipio": "municipios"}
 
 
+ENTREGA = {True: "Entregado al cliente", False: "En curso"}
+
+
 # ---------------------------------------------------------------- columnas
 
 
+# El funcionario siempre ve y marca si el documento ya se entregó al cliente (D40).
+SIEMPRE_FUNCIONARIO = {"entregado"}
+
+
 def columnas_permitidas(usuario):
-    if alcance.administra_licencias(usuario):
+    if alcance.ve_todas_columnas_licencias(usuario):
         return [c for c, _ in COLUMNAS]
-    permitidas = set(ConfiguracionLicencias.actual().columnas_funcionario)
+    permitidas = set(ConfiguracionLicencias.actual().columnas_funcionario) | SIEMPRE_FUNCIONARIO
     return [c for c, _ in COLUMNAS if c in permitidas]
 
 
@@ -68,7 +76,7 @@ def consulta(usuario, parametros):
     pestana = parametros.get("pestana", "tramites")
     if pestana not in dict(PESTANAS) or (pestana == "papelera" and not alcance.administra_licencias(usuario)):
         pestana = "tramites"
-    qs = Tramite.objects.select_related("aop__representante", "aop__consultor", "tipo_documento", "tipo_ingreso",
+    qs = Tramite.objects.select_related("aop__representante", "aop__consultor", "aop__sector", "tipo_documento", "tipo_ingreso",
                                         "categoria", "proyecto", "registrado_por").prefetch_related("aop__municipios")
     if pestana == "papelera":
         qs = qs.filter(eliminado=True)
@@ -88,6 +96,9 @@ def consulta(usuario, parametros):
         valor = str(parametros.get(filtro) or "").strip()
         if valor and puede(filtro):
             qs = qs.filter(**{f"{filtro}__icontains": valor})
+    entrega = parametros.get("entrega")
+    if entrega in ("entregado", "en_curso"):
+        qs = qs.filter(entregado=entrega == "entregado")
     anio = _entero(parametros.get("anio"))
     if anio:
         qs = qs.filter(fecha_presentacion__year=anio)
@@ -137,7 +148,8 @@ class Contexto:
             return fecha, ""
         if fecha < self.hoy:
             return fecha, "vencido"
-        if fecha <= self.hoy + timedelta(days=self.aviso):
+        aviso = tramite.categoria.dias_aviso if tramite.categoria and tramite.categoria.dias_aviso is not None else self.aviso
+        if fecha <= self.hoy + timedelta(days=aviso):
             return fecha, "por_vencer"
         return fecha, ""
 
@@ -166,7 +178,11 @@ def valor(tramite, clave, ctx):
         persona = t.aop.consultor or t.aop.representante
         return persona.telefono if persona else ""
     if clave == "entregado":
-        return "Sí" if t.entregado else "No"
+        return ENTREGA[t.entregado]
+    if clave == "sector":
+        return t.aop.sector.nombre if t.aop.sector_id else ""
+    if clave == "revisar_prioridad":
+        return t.get_revisar_prioridad_display()
     if clave == "vencimiento":
         return ctx.estado_vencimiento(t)[0]
     if clave == "proyecto":

@@ -305,7 +305,7 @@ class ImportarTests(BaseCarga):
         self.assertEqual(list(t.aop.municipios.all()), [self.colomi])
         imp.refresh_from_db()
         self.assertEqual(imp.estado, Importacion.APLICADA)
-        r = self.client.post(f"/licencias/importar/{imp.pk}/revertir/", follow=True)
+        r = self.client.post(f"/licencias/importar/{imp.pk}/revertir/", {"motivo": "Prueba"}, follow=True)
         self.assertContains(r, "revertida")
         self.assertFalse(Tramite.objects.exists())
         self.assertFalse(AOP.objects.exists(), "la AOP nueva también se quita")
@@ -317,7 +317,7 @@ class ImportarTests(BaseCarga):
         self.client.post(f"/licencias/importar/{imp.pk}/", {"mapeo": ["aop", "municipios", "fecha_presentacion"],
                                                            "destino": "tramites", "importar": "1"})
         self.assertEqual(set(aop.municipios.all()), {self.sacaba, self.colomi})
-        self.client.post(f"/licencias/importar/{imp.pk}/revertir/")
+        self.client.post(f"/licencias/importar/{imp.pk}/revertir/", {"motivo": "Prueba"})
         self.assertEqual(list(aop.municipios.all()), [self.sacaba])
         self.assertTrue(AOP.objects.filter(pk=aop.pk).exists())
 
@@ -394,7 +394,7 @@ class ImportarVariasVecesTests(BaseCarga):
             self.assertEqual((imp.estado, "en_proceso" in imp.opciones), (Importacion.APLICADA, False))
             self.assertEqual(Tramite.objects.count(), 2)
             # Revertir también en segundo plano.
-            self.client.post(f"/licencias/importar/{imp.pk}/revertir/")
+            self.client.post(f"/licencias/importar/{imp.pk}/revertir/", {"motivo": "Prueba"})
             pendientes.pop()()
         imp.refresh_from_db()
         self.assertEqual(imp.estado, Importacion.REVERTIDA)

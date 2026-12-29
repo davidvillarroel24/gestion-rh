@@ -24,6 +24,7 @@
   {% if tramite and puede_papelera %}
     <form method="post" action="{% url 'licencias:papelera' tramite.pk tramite.eliminado|yesno:'restaurar,eliminar' %}">
       {% csrf_token %}
+      <input name="motivo" required maxlength="100" placeholder="Motivo (obligatorio)" aria-label="Motivo" class="motivo-papelera">
       {% if tramite.eliminado %}<button class="boton" type="submit">Restaurar</button>
       {% else %}<button class="boton secundario" type="submit" data-confirmar="¿Enviar este trámite a la papelera? Se puede restaurar después.">Enviar a la papelera</button>{% endif %}
     </form>
@@ -33,6 +34,9 @@
 {% if tramite.eliminado %}<p class="mensaje error">Este trámite está en la papelera: no se puede modificar hasta restaurarlo.</p>{% endif %}
 {% if estado_vence %}<p class="mensaje {{ estado_vence }}">{% if estado_vence == "vencido" %}Vencido{% else %}Por vencer{% endif %}: el plazo de su categoría terminó (o termina) el {{ vence|date:"d/m/Y" }}.</p>
 {% elif vence %}<p class="tenue">Vence el {{ vence|date:"d/m/Y" }} según los días de su categoría.</p>{% endif %}
+{% if tramite.revisar_prioridad %}<div class="mensaje aviso por-revisar"><span class="prioridad {{ tramite.revisar_prioridad }}">Por revisar: {{ tramite.get_revisar_prioridad_display }}</span>
+  {{ tramite.revisar_motivo|linebreaksbr }}
+  {% if puede_papelera %}<br><a href="{% url 'licencias:revision' %}?seccion=marcados">Marcar como revisado en «Revisión de datos»</a>{% endif %}</div>{% endif %}
 {% if repetidos %}<p class="mensaje aviso">Otros trámites con el número {{ tramite.numero }}:
   {% for r in repetidos %}<a href="{% url 'licencias:tramite' r.pk %}">#{{ r.pk }} {{ r.aop }}</a>{% if not forloop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 
