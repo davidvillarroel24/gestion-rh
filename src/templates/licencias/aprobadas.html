@@ -26,7 +26,7 @@
     <p>{{ imp.get_estado_display }} el {{ imp.aplicada_en|date:"d/m/Y H:i" }} por {{ imp.usuario }}.
       Trámites nuevos: <strong>{{ resumen.creados }}</strong>; completados: <strong>{{ resumen.actualizados }}</strong>.</p>
     <p><a class="boton secundario" href="{% url 'licencias:revision' %}?seccion=marcados">Ver los marcados por revisar</a>
-       <a class="boton secundario" href="{% url 'licencias:mapa' %}">Ver el mapa de licencias</a></p>
+       <a class="boton secundario" href="{% url 'visor:visor' %}">Ver las licencias en el visor</a></p>
   {% endif %}
   <ul class="resumen-aprobadas">
     <li>Licencias en la planilla: <strong>{{ resumen.filas }}</strong>{% if resumen.repetidas %} ({{ resumen.repetidas }} repetida{{ resumen.repetidas|pluralize }}, se omite{{ resumen.repetidas|pluralize:"n" }}){% endif %}</li>

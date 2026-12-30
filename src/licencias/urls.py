@@ -26,7 +26,6 @@ urlpatterns = [
     path("plazos/", views.plazos, name="plazos"),
     path("columnas/", views.columnas, name="columnas"),
     path("excel/", views.excel, name="excel"),
-    path("mapa/", mapa.mapa, name="mapa"),
     path("carpetas/", carpetas.carpetas, name="carpetas"),
     path("carpetas/devolver/<int:pk>/", carpetas.devolver, name="devolver_carpeta"),
     path("aop/<int:pk>/prestar/", carpetas.prestar, name="prestar_carpeta"),

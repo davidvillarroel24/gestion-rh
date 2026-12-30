@@ -430,3 +430,13 @@ html, body {
 .logo-botones { display: flex; flex-direction: column; }
 .logo-botones .peligro { color: var(--peligro); }
 .exportar-imagen .enlace { padding: 0; color: var(--primario, #0b6e4f); font: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+
+/* Capa de licencias (D46): fila en la tabla de contenidos, tipos con su color y ficha emergente. */
+.capa-simbolo-licencias { display: inline-flex; gap: 1px; margin-right: 6px; vertical-align: middle; }
+.capa-simbolo-licencias i, .capa-tipos-licencias i { display: inline-block; width: 8px; height: 16px; border-radius: 2px; }
+.capa-tipos-licencias { margin: 0 0 6px 28px; font-size: 0.8rem; color: #52606d; }
+.capa-tipos-licencias div { display: flex; align-items: center; gap: 6px; line-height: 1.5; }
+.capa-tipos-licencias i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.popup-licencia dl { margin: 6px 0 0; }
+.popup-licencia dt { font-weight: 600; font-size: 0.8rem; color: #52606d; }
+.popup-licencia dd { margin: 0 0 4px; }

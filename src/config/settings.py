@@ -197,6 +197,9 @@ MAPAS_BASE = [
 # Licencias: las importaciones (y reversiones) con más filas que esto siguen en segundo plano (la página se
 # corta a los 120 s de gunicorn y el historial completo tarda minutos).
 LICENCIAS_SEGUNDO_PLANO_DESDE = 1500
+# Unidad del visor a la que pertenecen los trámites y licencias ambientales (D46): la capa de licencias se muestra
+# como parte de esa unidad y la ve quien ve esa unidad (además de los roles de licencias).
+LICENCIAS_UNIDAD = os.environ.get("LICENCIAS_UNIDAD", "Fiscalización")
 
 LOGIN_URL = "core:ingresar"
 LOGIN_REDIRECT_URL = "core:inicio"  # redirige según el rol (core.alcance.pagina_inicio)

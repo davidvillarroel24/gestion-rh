@@ -8,6 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from openpyxl import Workbook
 
 from core import roles
+from core.models import Persona, Unidad
 from importador.models import Importacion
 from territorio.models import Municipio, Provincia, Region
 
@@ -219,13 +220,51 @@ class MapaTests(Territorio):
         config.columnas_funcionario = ["numero", "aop", "fecha_presentacion"]
         config.save()
 
-    def test_los_tres_roles_ven_el_mapa(self):
+    def test_quien_ve_la_capa_en_el_visor(self):
+        """D46: los roles de licencias y quien ve la unidad de Fiscalización; no los técnicos de otra unidad."""
+        fiscalizacion, _ = Unidad.objects.get_or_create(nombre="Fiscalización")
+        riego, _ = Unidad.objects.get_or_create(nombre="Riego")
+        tecnico_fis = self.usuario("tec-fis", roles.TECNICO)
+        tecnico_fis.unidades.add(fiscalizacion)
+        tecnico_riego = self.usuario("tec-riego", roles.TECNICO)
+        tecnico_riego.unidades.add(riego)
         for usuario in (self.usuario("jefe-lic", roles.ADMIN_LICENCIAS), self.usuario("dir", roles.DIRECTOR_LICENCIAS),
-                        self.funcionario):
+                        self.funcionario, self.usuario("dir-general", roles.CONSULTA), tecnico_fis):
             self.client.force_login(usuario)
-            self.assertEqual(self.client.get("/licencias/mapa/").status_code, 200, usuario)
-        self.client.force_login(self.usuario("otro"))
+            self.assertEqual(self.client.get("/visor/").status_code, 200, usuario)
+            capa = self.client.get("/visor/api/config/").json()["licencias"]
+            self.assertEqual(capa["unidad"], fiscalizacion.pk, usuario)
+            self.assertEqual(len(self.client.get(capa["datos"]).json()["features"]), 1, usuario)
+        self.client.force_login(tecnico_riego)
+        self.assertIsNone(self.client.get("/visor/api/config/").json()["licencias"])
         self.assertEqual(self.client.get("/licencias/mapa/datos/").status_code, 403)
+        self.assertEqual(self.client.get("/licencias/mapa/").status_code, 404, "ya no hay mapa propio")
+
+    def test_sin_rol_de_licencias_no_ve_datos_personales_ni_la_ficha(self):
+        consulta = self.usuario("dir-general", roles.CONSULTA)
+        self.aop.representante = Persona.objects.create(nombre="Juan Pérez")
+        self.aop.save()
+        self.client.force_login(consulta)
+        p = self.client.get("/licencias/mapa/datos/").json()["features"][0]["properties"]
+        self.assertEqual(p["categoria"], "DECLARATORIA DE ADECUACION AMBIENTAL (DAA)")
+        self.assertNotIn("representante", p)
+        self.assertNotIn("url", p)
+
+    def test_encargado_municipal_solo_sus_municipios(self):
+        Unidad.objects.get_or_create(nombre="Fiscalización")
+        encargado = self.usuario("enc-sacaba", roles.ENCARGADO_MUNICIPAL)
+        encargado.municipios.add(self.sacaba)
+        self.client.force_login(encargado)
+        self.assertEqual(self.client.get("/licencias/mapa/datos/").json()["features"], [])
+        encargado.municipios.add(self.cercado)
+        self.assertEqual(len(self.client.get("/licencias/mapa/datos/").json()["features"]), 1)
+
+    def test_filtro_de_unidad_del_visor(self):
+        fiscalizacion, _ = Unidad.objects.get_or_create(nombre="Fiscalización")
+        riego, _ = Unidad.objects.get_or_create(nombre="Riego")
+        self.client.force_login(self.usuario("dir", roles.DIRECTOR_LICENCIAS))
+        self.assertEqual(len(self.client.get(f"/licencias/mapa/datos/?unidad={riego.pk}").json()["features"]), 0)
+        self.assertEqual(len(self.client.get(f"/licencias/mapa/datos/?unidad={riego.pk},{fiscalizacion.pk}").json()["features"]), 1)
 
     def test_datos_y_filtros(self):
         self.client.force_login(self.usuario("dir", roles.DIRECTOR_LICENCIAS))
@@ -234,7 +273,8 @@ class MapaTests(Territorio):
         p = datos["features"][0]["properties"]
         self.assertEqual((p["categoria"], p["codigo"], p["sector"], p["municipio"]),
                          ("DECLARATORIA DE ADECUACION AMBIENTAL (DAA)", "DAA-1/2026", "Urbanismo", "Cochabamba"))
-        self.assertEqual(len(self.client.get("/licencias/mapa/datos/?anio=2025").json()["features"]), 0)
+        self.assertEqual(len(self.client.get("/licencias/mapa/datos/?gestion=2025").json()["features"]), 0)
+        self.assertEqual(len(self.client.get("/licencias/mapa/datos/?gestion=2025,2026").json()["features"]), 1)
         self.assertEqual(len(self.client.get(f"/licencias/mapa/datos/?municipio={self.sacaba.pk}").json()["features"]), 0)
         self.assertEqual(len(self.client.get("/licencias/mapa/datos/?q=mirador").json()["features"]), 1)
         self.assertEqual(self.client.get("/licencias/mapa/datos/?excel=1").status_code, 200)
@@ -251,14 +291,27 @@ class MapaTests(Territorio):
         otra.municipios.add(self.sacaba)
         self.client.force_login(self.funcionario)
         este, norte = utm(-66.0, -17.45)
-        self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "este": este, "norte": norte})
+        self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "sistema": "utm", "zona": "auto",
+                                                        "este": este, "norte": norte})
         otra.refresh_from_db()
         self.assertAlmostEqual(otra.ubicacion.y, -17.45, places=5)
-        r = self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "latitud": "-10", "longitud": "-60"})
+        r = self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "sistema": "decimal",
+                                                            "lat_dec": "-10", "lon_dec": "-60"})
         self.assertContains(r, "fuera del departamento")
-        self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "latitud": "-17.35", "longitud": "-66.25"})
+        self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "sistema": "decimal",
+                                                        "lat_dec": "17,35", "lon_dec": "66,25"})   # sin signo: Sur/Oeste
         otra.refresh_from_db()
         self.assertAlmostEqual(otra.ubicacion.x, -66.25)
+        r = self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "sistema": "gms",
+                                                            "lat_gms": "17°27'00\" S", "lon_gms": "66°00'00\" O"}, follow=True)
+        otra.refresh_from_db()
+        self.assertAlmostEqual(otra.ubicacion.y, -17.45, places=6)
+        self.assertContains(r, "17°27&#x27;00.0&quot; S", msg_prefix="la ficha muestra los tres formatos")
+        self.assertContains(r, "UTM zona 20S")
+        self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "sistema": "utm", "zona": "19",
+                                                        "este": "797964", "norte": "8074000"})
+        otra.refresh_from_db()
+        self.assertLess(otra.ubicacion.x, -66, "zona 19 elegida a mano")
         self.client.force_login(self.usuario("dir", roles.DIRECTOR_LICENCIAS))
         self.client.post(f"/licencias/aop/{otra.pk}/", {"accion": "ubicacion", "quitar": "on"})
         otra.refresh_from_db()

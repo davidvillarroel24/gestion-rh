@@ -56,6 +56,31 @@ def ve_todas_columnas_licencias(usuario):
     return administra_licencias(usuario) or es_director_licencias(usuario)
 
 
+def unidad_licencias():
+    """La unidad del visor dueña de las licencias (settings.LICENCIAS_UNIDAD), o None si no existe."""
+    from django.conf import settings
+
+    from core.texto import normalizar
+    return Unidad.objects.filter(clave=normalizar(settings.LICENCIAS_UNIDAD)).first()
+
+
+def ve_licencias_en_mapa(usuario):
+    """La capa de licencias del visor (D46): los roles de licencias y quien ve la unidad dueña (Fiscalización),
+    por ejemplo Consulta o un Director general con acceso a todas las unidades."""
+    if ve_licencias(usuario):
+        return True
+    unidad = unidad_licencias()
+    return bool(unidad and unidades_visibles(usuario).filter(pk=unidad.pk).exists())
+
+
+def municipios_licencias_en_mapa(usuario):
+    """Municipios de las licencias que ve en el mapa; None = todos. El encargado municipal (que ve todas las unidades
+    pero solo sus municipios) ve solo las licencias de sus municipios."""
+    if ve_licencias(usuario) or ve_todo(usuario) or nombres_de_roles(usuario) & {roles.TECNICO, roles.ADMINISTRADOR}:
+        return None
+    return municipios_visibles(usuario)
+
+
 def ve_proyectos(usuario):
     return usuario.is_authenticated and (usuario.is_superuser or bool(nombres_de_roles(usuario) & ROLES_PROYECTOS))
 

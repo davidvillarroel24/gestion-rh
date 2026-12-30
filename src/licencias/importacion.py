@@ -23,7 +23,7 @@ from django.views.decorators.http import require_POST
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
-from core import alcance
+from core import alcance, coordenadas
 from core.archivos import validar_contenido
 from core.texto import normalizar
 from importador.models import Importacion
@@ -519,13 +519,12 @@ def _excel_aprobadas(licencias, nombre):
     hoja = libro.active
     hoja.title = "Revisión"
     hoja.append(["Fila", "AOP (planilla)", "AOP en el sistema", "Código de licencia", "Tipo de licencia", "Fecha de emisión",
-                 "Qué se hace", "Por revisar", "Qué revisar", "Latitud", "Longitud"])
+                 "Qué se hace", "Por revisar", "Qué revisar", *coordenadas.COLUMNAS_EXCEL])
     for c in hoja[1]:
         c.font = Font(bold=True)
     for x in licencias:
         hoja.append([x.fila, x.aop_nombre, f"#{x.aop.pk} {x.aop.nombre}" if x.aop else "", x.codigo, x.categoria,
-                     x.fecha, x.accion, x.prioridad.capitalize(), x.motivos,
-                     round(x.punto.y, 6) if x.punto else None, round(x.punto.x, 6) if x.punto else None])
+                     x.fecha, x.accion, x.prioridad.capitalize(), x.motivos, *coordenadas.columnas_excel(x.punto)])
     salida = io.BytesIO()
     libro.save(salida)
     respuesta = HttpResponse(salida.getvalue(), content_type=XLSX)

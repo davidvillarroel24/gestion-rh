@@ -3,7 +3,7 @@
 
 import { emitir, estado, on, setModo } from "./estado.js";
 import { get } from "./api.js";
-import { capaDeGeometria, capasDeProyectos, iniciarCapas, recargarProyectos } from "./capas.js";
+import { capaDeGeometria, capasDeProyectos, iniciarCapas, irALicencia, recargarLicencias, recargarProyectos, urlExcelLicencias } from "./capas.js";
 import { iniciarCinta } from "./cinta.js";
 import { irACoordenada } from "./coordenadas.js";
 import { dibujar, editar, editarGeometria, iniciarEdicion, porCoordenadas } from "./edicion.js";
@@ -27,6 +27,7 @@ const V = window.VISOR;
 const modo = (m) => () => setModo(m);
 const enModo = (m) => () => estado.modo === m;
 const permiso = (p) => () => Boolean(estado.config.permisos[p]);
+const hayLicencias = () => Boolean(estado.config.licencias);
 
 function cinta() {
   return [
@@ -55,8 +56,8 @@ function cinta() {
       { titulo: "Paneles", botones: [
         { etiqueta: "Capas y filtros", icono: "layers", activo: () => !document.getElementById("visor").classList.contains("sin-capas"),
           accion: () => { document.getElementById("visor").classList.toggle("sin-capas"); emitir("distribucion"); } },
-        { etiqueta: "Tabla de atributos", icono: "table", activo: estaVisible, accion: () => mostrarTabla() },
-        { etiqueta: "Actualizar datos", icono: "arrow-clockwise", accion: () => { recargarProyectos(); recargarTabla(); } },
+        { visible: permiso("proyectos"), etiqueta: "Tabla de atributos", icono: "table", activo: estaVisible, accion: () => mostrarTabla() },
+        { etiqueta: "Actualizar datos", icono: "arrow-clockwise", accion: () => { recargarProyectos(); recargarLicencias(); recargarTabla(); } },
       ] },
       { titulo: "Salida", botones: [
         { etiqueta: "Leyenda", icono: "list-columns-reverse", activo: leyendaVisible, accion: alternarLeyenda,
@@ -68,39 +69,44 @@ function cinta() {
     ] },
     { pestana: "Selección", grupos: [
       { titulo: "Seleccionar", botones: [
-        { etiqueta: "Por rectángulo", icono: "bounding-box", accion: porRectangulo, activo: enModo("seleccion-rectangulo") },
-        { etiqueta: "Por atributos", icono: "funnel", accion: enfocarFiltros, ayuda: "Filtrar por unidad, estado, municipio, gestión o texto" },
-        { etiqueta: "Por ubicación", icono: "pin-map", accion: porUbicacion, ayuda: "Proyectos dentro de un municipio" },
+        { visible: permiso("proyectos"), etiqueta: "Por rectángulo", icono: "bounding-box", accion: porRectangulo, activo: enModo("seleccion-rectangulo") },
+        { visible: permiso("proyectos"), etiqueta: "Por atributos", icono: "funnel", accion: enfocarFiltros, ayuda: "Filtrar por unidad, estado, municipio, gestión o texto" },
+        { visible: permiso("proyectos"), etiqueta: "Por ubicación", icono: "pin-map", accion: porUbicacion, ayuda: "Proyectos dentro de un municipio" },
       ] },
       { titulo: "Selección actual", botones: [
-        { etiqueta: "Zoom a selección", icono: "zoom-in", accion: zoomSeleccion, habilitado: () => estado.seleccion.size > 0 },
-        { etiqueta: "Limpiar selección", icono: "x-square", accion: limpiar, habilitado: () => estado.seleccion.size > 0 },
+        { visible: permiso("proyectos"), etiqueta: "Zoom a selección", icono: "zoom-in", accion: zoomSeleccion, habilitado: () => estado.seleccion.size > 0 },
+        { visible: permiso("proyectos"), etiqueta: "Limpiar selección", icono: "x-square", accion: limpiar, habilitado: () => estado.seleccion.size > 0 },
       ] },
     ] },
     { pestana: "Edición", grupos: [
       { titulo: "Dibujar a mano", botones: [
-        { etiqueta: "Punto", icono: "geo-alt", accion: () => dibujar("Point"), habilitado: permiso("crear_geometria") },
-        { etiqueta: "Varios puntos", icono: "geo", accion: () => dibujar("Point", { continuo: true }), habilitado: permiso("crear_geometria") },
-        { etiqueta: "Línea", icono: "bezier2", accion: () => dibujar("LineString"), habilitado: permiso("crear_geometria") },
-        { etiqueta: "Polígono", icono: "pentagon", accion: () => dibujar("Polygon"), habilitado: permiso("crear_geometria") },
+        { visible: permiso("proyectos"), etiqueta: "Punto", icono: "geo-alt", accion: () => dibujar("Point"), habilitado: permiso("crear_geometria") },
+        { visible: permiso("proyectos"), etiqueta: "Varios puntos", icono: "geo", accion: () => dibujar("Point", { continuo: true }), habilitado: permiso("crear_geometria") },
+        { visible: permiso("proyectos"), etiqueta: "Línea", icono: "bezier2", accion: () => dibujar("LineString"), habilitado: permiso("crear_geometria") },
+        { visible: permiso("proyectos"), etiqueta: "Polígono", icono: "pentagon", accion: () => dibujar("Polygon"), habilitado: permiso("crear_geometria") },
       ] },
       { titulo: "Otras formas", botones: [
-        { etiqueta: "Por coordenadas", icono: "123", accion: porCoordenadas, habilitado: permiso("crear_geometria") },
+        { visible: permiso("proyectos"), etiqueta: "Por coordenadas", icono: "123", accion: porCoordenadas, habilitado: permiso("crear_geometria") },
       ] },
       { titulo: "Modificar", botones: [
-        { etiqueta: "Editar / eliminar", icono: "pencil-square", accion: editar, activo: enModo("editar"), habilitado: permiso("editar_geometria") },
+        { visible: permiso("proyectos"), etiqueta: "Editar / eliminar", icono: "pencil-square", accion: editar, activo: enModo("editar"), habilitado: permiso("editar_geometria") },
       ] },
     ] },
     { pestana: "Datos", grupos: [
       { titulo: "Proyectos", botones: [
-        { etiqueta: "Tabla de atributos", icono: "table", activo: estaVisible, accion: () => mostrarTabla() },
-        { etiqueta: "Nuevo proyecto", icono: "plus-square", habilitado: permiso("crear_proyecto"),
+        { visible: permiso("proyectos"), etiqueta: "Tabla de atributos", icono: "table", activo: estaVisible, accion: () => mostrarTabla() },
+        { visible: permiso("proyectos"), etiqueta: "Nuevo proyecto", icono: "plus-square", habilitado: permiso("crear_proyecto"),
           accion: () => abrirEditor({ titulo: "Nuevo proyecto" }) },
       ] },
+      { titulo: "Licencias", botones: [
+        { etiqueta: "Excel – licencias", icono: "file-earmark-excel", visible: hayLicencias,
+          accion: () => { window.location.href = urlExcelLicencias(); }, ayuda: "Las licencias de la capa, con los filtros del visor" },
+        { etiqueta: "Trámites", icono: "file-earmark-check", visible: permiso("licencias"), accion: () => location.assign(V.licencias) },
+      ] },
       { titulo: "Intercambio", botones: [
-        { etiqueta: "Importar", icono: "box-arrow-in-down", accion: () => window.open(V.importar, "_blank") },
-        { etiqueta: "Plantillas Excel", icono: "file-earmark-spreadsheet", accion: () => window.open(`${V.importar}#plantillas`, "_blank") },
-        { etiqueta: "Exportar", icono: "box-arrow-up", accion: (b) => menu(b, [
+        { visible: permiso("proyectos"), etiqueta: "Importar", icono: "box-arrow-in-down", accion: () => location.assign(V.importar) },
+        { visible: permiso("proyectos"), etiqueta: "Plantillas Excel", icono: "file-earmark-spreadsheet", accion: () => location.assign(`${V.importar}#plantillas`) },
+        { visible: permiso("proyectos"), etiqueta: "Exportar", icono: "box-arrow-up", accion: (b) => menu(b, [
           { etiqueta: "Excel – proyectos filtrados", icono: "file-earmark-excel", accion: () => exportar("excel/") },
           { etiqueta: "Excel – solo la selección", icono: "check2-square", accion: () => exportar("excel/", true) },
           "-",
@@ -120,8 +126,8 @@ function cinta() {
         { etiqueta: "Borrar medidas", icono: "eraser", accion: limpiarMediciones },
       ] },
       { titulo: "Resumen", botones: [
-        { etiqueta: "Tarjetas y gráficas", icono: "bar-chart", accion: () => abrirReportes() },
-        { etiqueta: "Alertas", icono: "exclamation-triangle", accion: () => abrirReportes({}, "#alertas") },
+        { visible: permiso("proyectos"), etiqueta: "Tarjetas y gráficas", icono: "bar-chart", accion: () => abrirReportes() },
+        { visible: permiso("proyectos"), etiqueta: "Alertas", icono: "exclamation-triangle", accion: () => abrirReportes({}, "#alertas") },
       ] },
     ] },
     { pestana: "Reportes", grupos: [
@@ -133,35 +139,36 @@ function cinta() {
           ayuda: "Logos institucionales para la imagen exportada del mapa: subir, cambiar el orden, activar y borrar" },
       ] },
       { titulo: "Reportes", botones: [
-        { etiqueta: "Ficha técnica", icono: "file-earmark-text", accion: abrirFicha },
-        { etiqueta: "Por municipio", icono: "file-earmark-bar-graph", accion: () => abrirReportes({ por: "municipio" }) },
-        { etiqueta: "Por fuente", icono: "cash-coin", accion: () => abrirReportes({ por: "fuente" }) },
+        { visible: permiso("proyectos"), etiqueta: "Ficha técnica", icono: "file-earmark-text", accion: abrirFicha },
+        { visible: permiso("proyectos"), etiqueta: "Por municipio", icono: "file-earmark-bar-graph", accion: () => abrirReportes({ por: "municipio" }) },
+        { visible: permiso("proyectos"), etiqueta: "Por fuente", icono: "cash-coin", accion: () => abrirReportes({ por: "fuente" }) },
       ] },
     ] },
     { pestana: "Administración", grupos: [
       { titulo: "Sistema", botones: [
-        { etiqueta: "Administración", icono: "gear", visible: permiso("administracion"), accion: () => window.open(V.admin, "_blank") },
-        { etiqueta: "Catálogos", icono: "list-ul", visible: permiso("administracion"), accion: () => window.open(`${V.admin}proyectos/`, "_blank") },
-        { etiqueta: "Usuarios", icono: "people", visible: permiso("administracion"), accion: () => window.open(V.usuarios, "_blank") },
+        { etiqueta: "Administración", icono: "gear", visible: permiso("administracion"), accion: () => location.assign(V.admin) },
+        { etiqueta: "Catálogos", icono: "list-ul", visible: permiso("administracion"), accion: () => location.assign(`${V.admin}proyectos/`) },
+        { etiqueta: "Usuarios", icono: "people", visible: permiso("administracion"), accion: () => location.assign(V.usuarios) },
       ] },
       { titulo: "Licencias ambientales", botones: [
-        { etiqueta: "Trámites", icono: "file-earmark-check", visible: permiso("licencias"), accion: () => window.open(V.licencias, "_blank") },
-        { etiqueta: "Configuración", icono: "sliders", visible: permiso("administra_licencias"), accion: () => window.open(`${V.licencias}configuracion/`, "_blank") },
+        { etiqueta: "Trámites", icono: "file-earmark-check", visible: permiso("licencias"), accion: () => location.assign(V.licencias) },
+        { etiqueta: "Configuración", icono: "sliders", visible: permiso("administra_licencias"), accion: () => location.assign(`${V.licencias}configuracion/`) },
+        { etiqueta: "Plazos y alertas", icono: "calendar-check", visible: permiso("ve_plazos_licencias"), accion: () => location.assign(`${V.licencias}plazos/`) },
       ] },
     ] },
   ];
 }
 
-// Reportes con los mismos filtros del visor, en otra pestaña.
+// Reportes con los mismos filtros del visor (en la misma pestaña: varias pestañas abiertas causan errores al guardar).
 function abrirReportes(extra = {}, ancla = "") {
-  window.open(`${V.reportes}?${new URLSearchParams({ ...estado.filtros, ...extra })}${ancla}`, "_blank");
+  location.assign(`${V.reportes}?${new URLSearchParams({ ...estado.filtros, ...extra })}${ancla}`);
 }
 
 // Ficha técnica de lo filtrado o, si hay selección, de los proyectos seleccionados.
 function abrirFicha() {
   const parametros = new URLSearchParams(estado.filtros);
   if (estado.seleccion.size) parametros.set("ids", [...estado.seleccion].join(","));
-  window.open(`${V.reportes}ficha/?${parametros}`, "_blank");
+  location.assign(`${V.reportes}ficha/?${parametros}`);
 }
 
 // Descarga con los mismos filtros del visor (y solo la selección si se pide).
@@ -225,7 +232,7 @@ async function iniciar() {
   crearMapa();
   iniciarModos();
   iniciarFiltros();
-  iniciarCapas();
+  const licenciasCargadas = iniciarCapas();
   iniciarLeyenda();
   iniciarTabla();
   iniciarSeleccion();
@@ -236,6 +243,13 @@ async function iniciar() {
   iniciarCinta(cinta());
   abrirProyectoDeLaUrl();
   editarGeometriaDeLaUrl();
+  licenciasCargadas.then(abrirLicenciaDeLaUrl);
+}
+
+// /visor/?aop=<id> («ver en el visor» desde la ficha de la AOP en Licencias): acerca a su punto.
+function abrirLicenciaDeLaUrl() {
+  const id = Number(new URLSearchParams(location.search).get("aop"));
+  if (id && !irALicencia(id)) aviso("Esa AOP no tiene ubicación en el mapa (o no está en lo filtrado).", "info");
 }
 
 // /visor/?proyecto=<id> (enlaces de las alertas): abre su ficha y acerca a sus geometrías.

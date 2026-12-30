@@ -163,7 +163,7 @@ function tablaPorMunicipio(r) {
 
 // Modelo: { titulo, columnas, nota, grupos: [{ titulo, simbolo, subtitulo, simbolos: [{ simbolo, texto }], datos: [texto], tabla }] }
 export function modeloLeyenda() {
-  const { proyectos, limites } = infoCapas();
+  const { proyectos, limites, licencias } = infoCapas();
   const ocultas = new Set(opciones.ocultas);
   const grupos = [];
   const notas = [];
@@ -200,6 +200,14 @@ export function modeloLeyenda() {
     repetidos ||= Boolean(tabla?.repetidos);
     grupos.push({ titulo: p.nombre, simbolo: punto, subtitulo, simbolos, datos, tabla });
   });
+  // Licencias (D46): un símbolo por tipo de licencia, con el ícono de Fiscalización.
+  if (licencias?.visible && licencias.cantidad && !ocultas.has("licencias")) {
+    grupos.push({ titulo: licencias.nombre, simbolo: { tipo: "punto", color: licencias.tipos[0]?.color || "#888", unidad: "Fiscalización" },
+                  subtitulo: opciones.cantidades ? plural(licencias.cantidad, "AOP con licencia", "AOP con licencia") : "",
+                  datos: [], tabla: null,
+                  simbolos: licencias.tipos.map((t) => ({ simbolo: { tipo: "punto", color: t.color, unidad: "Fiscalización" },
+                                                          texto: opciones.contarFormas ? `${t.nombre} (${num(t.cantidad)})` : t.nombre })) });
+  }
   if (opciones.limites) {
     const visibles = limites.filter((l) => l.visible && !ocultas.has(`l:${l.id}`));
     const simbolos = [
@@ -357,7 +365,7 @@ function editorGrupos(contenedor, alCambiar) {
 }
 
 function configurar() {
-  const { proyectos, limites } = infoCapas();
+  const { proyectos, limites, licencias } = infoCapas();
   const ocultas = new Set(opciones.ocultas);
   const medidasOcultas = new Set(opciones.medidasOcultas);
   const sumasOcultas = new Set(opciones.sumasOcultas);
@@ -405,6 +413,7 @@ function configurar() {
     </fieldset>
     <fieldset><legend>Capas en la leyenda <span class="tenue">(si están visibles en el mapa)</span></legend>
       ${proyectos.map((p) => capa(`p:${p.id}`, p.nombre)).join("")}
+      ${licencias ? capa("licencias", licencias.nombre) : ""}
       ${limites.map((l) => capa(`l:${l.id}`, l.nombre)).join("")}
     </fieldset>
     <div class="acciones"><button type="button" class="boton secundario" data-fabrica>Valores iniciales</button></div>

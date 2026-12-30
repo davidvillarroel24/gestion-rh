@@ -33,13 +33,15 @@ class RolesTests(BaseLicencias):
         self.assertEqual(self.client.get("/licencias/").status_code, 403)
         self.assertNotContains(self.client.get("/importar/"), 'href="/licencias/"')
 
-    def test_funcionario_entra_directo_y_sin_mapa(self):
+    def test_funcionario_entra_directo_y_ve_sus_licencias_en_el_visor(self):
         self.client.force_login(self.usuario("recepcion", roles.FUNCIONARIO_LICENCIAS))
         self.assertRedirects(self.client.get("/"), "/licencias/", fetch_redirect_response=False)
-        self.assertRedirects(self.client.get("/visor/"), "/licencias/", fetch_redirect_response=False)
+        self.assertEqual(self.client.get("/visor/").status_code, 200, "D46: las licencias son una capa del visor")
         r = self.client.get("/licencias/")
         self.assertContains(r, "Licencias ambientales")
-        self.assertNotContains(r, 'href="/visor/"', msg_prefix="sin enlaces a proyectos ni mapa")
+        self.assertContains(r, 'href="/visor/"')
+        self.assertNotContains(r, 'href="/reportes/"', msg_prefix="sin enlaces a proyectos")
+        self.assertFalse(self.client.get("/visor/api/config/").json()["permisos"]["proyectos"])
         self.assertEqual(self.client.get("/licencias/configuracion/").status_code, 403, "la configuración es del administrador")
 
     def test_administrador_de_licencias(self):

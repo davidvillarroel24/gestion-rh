@@ -129,7 +129,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml down -v
 
 ## Licencias ambientales (área de Fiscalización)
 
-`/licencias/` — con mapa de licencias desde D43 (antes, sin mapa: D31). Roles propios, separados de proyectos (D32): **Administrador de licencias** (todas las columnas, papelera y configuración) y **Funcionario de licencias** (recepción). El Administrador de proyectos no entra; el superusuario ve todo. Quien solo tiene roles de licencias entra directo a su tabla y no ve el visor.
+`/licencias/` — sus licencias son una capa del **visor** dentro de la unidad de Fiscalización (D46; antes, sin mapa: D31). Roles propios, separados de proyectos (D32): **Administrador de licencias** (todas las columnas, papelera y configuración) y **Funcionario de licencias** (recepción). El Administrador de proyectos no entra; el superusuario ve todo. Quien solo tiene roles de licencias entra directo a su tabla; en el visor ve solo la capa de licencias.
 
 **Cómo entrar**: el superusuario entra al visor; desde ahí, pestaña **Administración → Licencias ambientales → Trámites / Configuración**, o desde la barra superior de cualquier otra página (Reportes, Importaciones, Usuarios) → «Licencias». Un usuario con rol de licencias entra directo a `/licencias/`.
 
@@ -158,7 +158,7 @@ Desde el **2026-12-29** el trabajo sigue el plan [docs/plan_licencias_servidor_u
 
 - [x] **Fase 1**: quitar la PWA y el intercambio entre sedes (migración `licencias/0010`).
 - [x] **Fase 2**: roles Administrador / **Director** / Funcionario; «Entregado al cliente / En curso»; desactivar cuentas y borrar con motivo.
-- [x] **Fase 3**: importar `LICENCIAS APROBADAS GESTION 2026 - UCyFA.xlsx` (sector, ubicación y código de licencia; lo dudoso queda «por revisar» con prioridad Alta, Media o Baja) y **mapa de licencias** (migración `licencias/0012`; Importar → «Licencias aprobadas», Revisión de datos → «Marcados por revisar», `/licencias/mapa/`).
+- [x] **Fase 3**: importar `LICENCIAS APROBADAS GESTION 2026 - UCyFA.xlsx` (sector, ubicación y código de licencia; lo dudoso queda «por revisar» con prioridad Alta, Media o Baja) y licencias en el **visor** como capa de Fiscalización (D46; migración `licencias/0012`; Importar → «Licencias aprobadas», Revisión de datos → «Marcados por revisar»).
 - [x] **Fase 4**: sección **«Plazos y alertas»** con base legal (`/licencias/plazos/`: días, hábiles/calendario, desde cuándo, aviso propio y base legal por categoría; periodicidad de documentos; feriados; plazo de préstamo; historial).
 - [x] **Fase 5**: préstamo y devolución de carpetas (ficha de la AOP, `/licencias/carpetas/` con movimientos en Excel, alerta «Carpetas fuera de plazo») y la «Hoja de registro de biblioteca» (imprimir/PDF y Excel). Migración `licencias/0013`.
 - [ ] Resumen de Licencias (11.6) y trámites dentro del proyecto (11.7).

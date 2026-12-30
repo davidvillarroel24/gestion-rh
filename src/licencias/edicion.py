@@ -22,6 +22,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from core import alcance
+from core import coordenadas
 from core.models import Persona
 from core.texto import normalizar, similitud
 from proyectos.models import Proyecto
@@ -246,13 +247,27 @@ class AOPForm(DatosAOP, forms.ModelForm):
 
 
 class UbicacionForm(forms.Form):
-    """Sector y punto de la AOP para el mapa de licencias (D43): UTM (la zona 19 o 20 se elige sola) o un clic en el mapa."""
+    """Sector y punto de la AOP (D43, D47). La coordenada se escribe en cualquiera de los tres formatos que llegan
+    (UTM zona 19S/20S, grados decimales o grados-minutos-segundos) o con un clic en el mapa; se guarda en WGS84."""
+
+    SISTEMAS = [("utm", "UTM (este, norte)"), ("decimal", "Grados decimales"), ("gms", "Grados, minutos y segundos")]
+    ZONAS = [("auto", "Zona automática (según el municipio)"), ("19", "Zona 19 S"), ("20", "Zona 20 S")]
 
     sector = forms.ModelChoiceField(Sector.objects.filter(activo=True), required=False, empty_label="—")
-    este = forms.CharField(label="Este (UTM)", required=False, max_length=40)
-    norte = forms.CharField(label="Norte (UTM)", required=False, max_length=40)
-    latitud = forms.FloatField(required=False, widget=forms.HiddenInput)
-    longitud = forms.FloatField(required=False, widget=forms.HiddenInput)
+    sistema = forms.ChoiceField(label="Formato de la coordenada", choices=SISTEMAS, initial="utm", widget=forms.RadioSelect)
+    zona = forms.ChoiceField(label="Zona UTM", choices=ZONAS, initial="auto", required=False)
+    este = forms.CharField(label="Este (m)", required=False, max_length=40,
+                           widget=forms.TextInput(attrs={"placeholder": "797964,20", "inputmode": "decimal"}))
+    norte = forms.CharField(label="Norte (m)", required=False, max_length=40,
+                            widget=forms.TextInput(attrs={"placeholder": "8075302,54", "inputmode": "decimal"}))
+    lat_dec = forms.CharField(label="Latitud", required=False, max_length=40,
+                              widget=forms.TextInput(attrs={"placeholder": "-17.405864", "inputmode": "decimal"}))
+    lon_dec = forms.CharField(label="Longitud", required=False, max_length=40,
+                              widget=forms.TextInput(attrs={"placeholder": "-66.179261", "inputmode": "decimal"}))
+    lat_gms = forms.CharField(label="Latitud", required=False, max_length=40,
+                              widget=forms.TextInput(attrs={"placeholder": "17°24'21.1\" S"}))
+    lon_gms = forms.CharField(label="Longitud", required=False, max_length=40,
+                              widget=forms.TextInput(attrs={"placeholder": "66°10'45.3\" O"}))
     quitar = forms.BooleanField(label="Quitar la ubicación", required=False)
 
     def __init__(self, *args, aop, **kwargs):
@@ -260,21 +275,49 @@ class UbicacionForm(forms.Form):
         self.aop = aop
         self.avisos = []
 
-    def clean(self):
+    def _punto(self, datos):
+        """Punto WGS84 de lo escrito, o None si no se escribió coordenada (se conserva la actual)."""
+        from core import coordenadas as c
+
         from .aprobadas import Territorio, ubicar
+        sistema = datos.get("sistema") or "utm"
+        if sistema == "utm":
+            if not (datos.get("este") or datos.get("norte")):
+                return None
+            if datos.get("zona") in ("19", "20"):
+                return c.desde_utm(datos["este"], datos["norte"], datos["zona"])
+            punto, avisos = ubicar(datos.get("este"), datos.get("norte"), self.aop.municipios.first(), Territorio())
+            if punto is None:
+                raise c.CoordenadaInvalida("; ".join(m for _, m in avisos) or "Coordenada no válida.")
+            self.avisos += [m for _, m in avisos]
+            return punto
+        lat, lon = (datos.get("lat_dec"), datos.get("lon_dec")) if sistema == "decimal" else (datos.get("lat_gms"), datos.get("lon_gms"))
+        if not (lat or lon):
+            return None
+        convertir = c.decimal if sistema == "decimal" else c.gms
+        return Point(convertir(lon, "lon"), convertir(lat, "lat"), srid=4326)
+
+    def clean(self):
+        from core.coordenadas import CoordenadaInvalida
+
+        from .aprobadas import Territorio
         datos = super().clean()
         datos["punto"] = self.aop.ubicacion
         if datos.get("quitar"):
             datos["punto"] = None
-        elif datos.get("este") or datos.get("norte"):
-            punto, avisos = ubicar(datos.get("este"), datos.get("norte"), self.aop.municipios.first(), Territorio())
-            if punto is None:
-                raise forms.ValidationError("; ".join(m for _, m in avisos) or "Coordenada no válida.")
-            datos["punto"], self.avisos = punto, [m for _, m in avisos]
-        elif datos.get("latitud") is not None and datos.get("longitud") is not None:
-            punto = Point(datos["longitud"], datos["latitud"], srid=4326)
-            if Territorio().donde(punto) is None:
-                raise forms.ValidationError("El punto está fuera del departamento.")
+            return datos
+        try:
+            punto = self._punto(datos)
+        except CoordenadaInvalida as e:
+            raise forms.ValidationError(str(e))
+        if punto is not None:
+            territorio = Territorio()
+            cae = territorio.donde(punto)
+            if cae is None:
+                raise forms.ValidationError("El punto está fuera del departamento. Revise la coordenada (y la zona UTM).")
+            municipios = list(self.aop.municipios.all())
+            if municipios and cae not in municipios and not self.avisos:
+                self.avisos.append(f"El punto cae en {cae.nombre}, no en {', '.join(m.nombre for m in municipios)}.")
             datos["punto"] = punto
         return datos
 
@@ -455,6 +498,7 @@ def ficha_aop(request, pk):
                 .prefetch_related("aop__municipios").order_by("-fecha_presentacion", "-id"))
     return render(request, "licencias/aop.html", {
         "aop": aop, "form": form, "puede_editar": puede_editar, "ubicacion": ubicacion,
+        "coordenadas": coordenadas.formatos(aop.ubicacion),
         "mapas_base": settings.MAPAS_BASE, **carpetas.contexto_ficha(aop, usuario), "parecidas": aops_parecidas(aop.nombre, excluir=aop.pk),
         "encabezados": [tabla.TITULOS[c] for c in columnas],
         "filas": [(t, estado, valores) for t, estado, valores in tabla.filas(tramites, columnas, ctx)],

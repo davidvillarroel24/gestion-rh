@@ -3,7 +3,7 @@
 // vértices editable con pegado desde Excel, números de vértice en el mapa, medidas en vivo y
 // deshacer / rehacer. Trabaja sobre la capa del mapa; guardar y cancelar los maneja edicion.js.
 
-import { aLatLng, aUtm, SISTEMAS, zonaUtm } from "./coordenadas.js";
+import { aLatLng, esUtm, filasTresFormatos, formatear, SISTEMAS, zonaUtm } from "./coordenadas.js";
 import { on } from "./estado.js";
 import { getMapa } from "./mapa.js";
 import { aviso, esc, mensaje, nodo } from "./ui.js";
@@ -101,12 +101,8 @@ export function crearEditorGeometria(capa) {
   </div>`);
 
   const sistema = panel.querySelector("[name=sistema]");
-  const enUtm = () => sistema.value !== "WGS84";
-  function aSistema(ll) {
-    if (!enUtm()) return [ll.lat, ll.lng];
-    const [este, norte] = proj4("EPSG:4326", sistema.value, [ll.lng, ll.lat]);
-    return [este, norte];
-  }
+  const enUtm = () => esUtm(sistema.value);
+  const aSistema = (ll) => formatear(sistema.value, ll.lat, ll.lng);   // textos en el sistema elegido
   sistema.value = "WGS84";
   sistema.addEventListener("change", refrescar);
 
@@ -176,12 +172,11 @@ export function crearEditorGeometria(capa) {
     panel.querySelector("[data-cantidad]").textContent = lista.length;
     panel.querySelector("[data-c1]").textContent = enUtm() ? "Este" : "Latitud";
     panel.querySelector("[data-c2]").textContent = enUtm() ? "Norte" : "Longitud";
-    const d = enUtm() ? 2 : 7;
     cuerpo.innerHTML = lista.map((ll, i) => {
-      const [a, b] = aSistema(ll);
+      const [a, b] = aSistema(ll).map(esc);
       return `<tr data-i="${i}"><td>${i + 1}</td>
-        <td><input data-c="0" value="${a.toFixed(d)}" inputmode="decimal"></td>
-        <td><input data-c="1" value="${b.toFixed(d)}" inputmode="decimal"></td>
+        <td><input data-c="0" value="${a}"></td>
+        <td><input data-c="1" value="${b}"></td>
         <td class="acciones-vertice"><button type="button" data-insertar title="Insertar un vértice después">+</button>
           <button type="button" data-borrar title="Quitar este vértice">×</button></td></tr>`;
     }).join("");
@@ -240,9 +235,8 @@ export function crearEditorGeometria(capa) {
     : L.latLng(...turf.centroid(capa.toGeoJSON()).geometry.coordinates.slice().reverse()));
   function refrescarCentro() {
     const [a, b] = aSistema(centro());
-    const d = enUtm() ? 2 : 7;
-    panel.querySelector("[name=x]").value = a.toFixed(d);
-    panel.querySelector("[name=y]").value = b.toFixed(d);
+    panel.querySelector("[name=x]").value = a;
+    panel.querySelector("[name=y]").value = b;
   }
   panel.querySelector("[data-mover-centro]").addEventListener("click", () => {
     let destino;
@@ -279,8 +273,7 @@ export function crearEditorGeometria(capa) {
     const geo = capa.toGeoJSON();
     let html;
     if (esPunto) {
-      const u = aUtm(capa.getLatLng().lat, capa.getLatLng().lng);
-      html = `<dt>UTM ${u.zona}</dt><dd>E ${num(u.este, 1)} · N ${num(u.norte, 1)}</dd>`;
+      html = filasTresFormatos(capa.getLatLng().lat, capa.getLatLng().lng);
     } else if (forma === "Polygon") {
       html = `<dt>Área</dt><dd>${num(turf.area(geo) / 10000, 2)} ha</dd>
               <dt>Perímetro</dt><dd>${num(turf.length(turf.polygonToLine(geo), { units: "kilometers" }) * 1000, 0)} m</dd>`;

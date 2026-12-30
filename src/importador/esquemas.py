@@ -29,7 +29,9 @@ from territorio.models import Municipio
 from . import valores as v
 from .models import Cambio
 
-SISTEMAS = [("4326", "WGS84 (latitud, longitud)"), ("32719", "UTM 19S (este, norte)"), ("32720", "UTM 20S (este, norte)")]
+SISTEMAS = [("4326", "WGS84 (latitud, longitud)"), ("gms", "Grados, minutos y segundos (latitud, longitud)"),
+            ("utm", "UTM zona automática (este, norte)"),
+            ("32719", "UTM 19S (este, norte)"), ("32720", "UTM 20S (este, norte)")]
 
 # Catálogos que se pueden crear al importar con solo el nombre (los demás piden más datos).
 CREABLES = {EstadoProyecto, Programa, TipoProyecto, Desagregacion, TipoEvento, TipoDocumento, Proposito, TipoPlanta}
@@ -369,11 +371,8 @@ def guardar_geometria(d, ctx):
             geom = GEOSGeometry(d["wkt"], srid=4326)
         except (GEOSException, ValueError):
             raise ErrorFila(["WKT: no es una geometría válida."])
-    elif d.get("x") is not None and d.get("y") is not None:
-        srid = int(d.get("sistema") or 4326)
-        geom = Point(float(d["y"]), float(d["x"]), srid=4326) if srid == 4326 else Point(float(d["x"]), float(d["y"]), srid=srid)
-        if srid != 4326:
-            geom.transform(4326)
+    elif d.get("x") not in (None, "") and d.get("y") not in (None, ""):
+        geom = _punto_de(d.get("sistema") or "4326", d["x"], d["y"])
     else:
         raise ErrorFila(["Indique las coordenadas (columnas 1 y 2) o la geometría en WKT."])
     proyecto = d["proyecto"]
@@ -390,6 +389,25 @@ def guardar_geometria(d, ctx):
             proyecto.municipios.add(municipio)
             ctx.registrar(proyecto, Cambio.RELACION, extra={"municipio": municipio.pk})
     return resultado
+
+
+def _punto_de(sistema, x, y):
+    """Punto WGS84 de las coordenadas de la fila en cualquiera de los formatos aceptados (D47, core.coordenadas)."""
+    from core import coordenadas as c
+    try:
+        if sistema == "4326":
+            return Point(c.numero(y), c.numero(x), srid=4326)   # tal como viene (columna numérica, con signo)
+        if sistema == "gms":
+            return Point(c.gms(y, "lon"), c.gms(x, "lat"), srid=4326)
+        if sistema == "utm":
+            for zona in (19, 20):
+                p = c.desde_utm(x, y, zona)
+                if c.zona_de(p.x) == zona:
+                    return p
+            raise c.CoordenadaInvalida("La coordenada UTM no cae en ninguna de las dos zonas (19S, 20S).")
+        return c.desde_utm(x, y, 19 if sistema == "32719" else 20)
+    except c.CoordenadaInvalida as e:
+        raise ErrorFila([f"Coordenadas: {e}"])
 
 
 def exportar_geometrias(qs, usuario):
@@ -542,8 +560,8 @@ TABLAS = {t.clave: t for t in [
         COL_PROYECTO, Columna("Tipo de elemento", "tipo_elemento", "referencia", True, referencia=TipoElemento),
         Columna("Nombre", "nombre"),
         Columna("Sistema de coordenadas", "sistema", "opcion", opciones=SISTEMAS, ayuda="Por defecto WGS84."),
-        Columna("Coordenada 1 (latitud o este)", "x", "decimal"),
-        Columna("Coordenada 2 (longitud o norte)", "y", "decimal"),
+        Columna("Coordenada 1 (latitud o este)", "x", ayuda="Decimal (-17.5221), GMS (17°31'19.6\" S) o este UTM en metros."),
+        Columna("Coordenada 2 (longitud o norte)", "y", ayuda="Decimal (-65.7974), GMS (65°47'50.6\" O) o norte UTM en metros."),
         Columna("Geometría WKT", "wkt", ayuda="Opcional: ej. LINESTRING(-65.8 -17.5, -65.79 -17.51). Si se llena, se ignoran las coordenadas."),
     ], guardar_geometria, exportar_geometrias, ejemplo=["RIE-2026-0001", "Toma de agua", "Toma principal", "WGS84 (latitud, longitud)", "-17.5221", "-65.7974", ""]),
     Tabla("detalle_residuos", "Detalle de residuos sólidos", "Datos propios de cada botadero (un renglón por proyecto).", DetalleResiduos, [

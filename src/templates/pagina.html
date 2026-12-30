@@ -12,6 +12,7 @@
     <a href="{% url 'reportes:pagina' %}">Reportes</a>
     <a href="{% url 'importador:inicio' %}">Importaciones</a>
     {% endif %}
+    {% if ve_licencias and not ve_proyectos %}<a href="{% url 'visor:visor' %}" title="Las licencias en el mapa, como capa de Fiscalización">Visor</a>{% endif %}
     {% if ve_licencias %}<a href="{% url 'licencias:inicio' %}">Licencias</a>
     {% with a=alertas_licencias %}<a href="{% url 'licencias:alertas' %}" title="{{ a.vencidos }} vencidos · {{ a.por_vencer }} por vencer · {{ a.anuales }} documentos anuales no presentados · {{ a.carpetas }} carpetas fuera de plazo">Alertas{% if a.total %} <span class="insignia">{{ a.total }}</span>{% endif %}</a>{% endwith %}{% endif %}
     {% if administra_licencias %}<a href="{% url 'licencias:configuracion' %}">{% if ve_proyectos %}Config. licencias{% else %}Configuración{% endif %}</a>{% endif %}

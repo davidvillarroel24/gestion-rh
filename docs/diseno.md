@@ -6,7 +6,7 @@
 >
 > Estado (2026-12-09): **Fases 0–3, 5–8 y 10 terminadas**, Fase 11 (licencias) en curso (11.1–11.4 hechas), en `gestion-rh/` (189 pruebas pasando). **En producción dentro de la red de la Gobernación** desde el 2026-12-07: esta PC (`JESUS-UGA`, 172.16.34.58) es el servidor, con servicios de Windows (waitress + Caddy + PostgreSQL 17), sin Docker, solo para la red local y con respaldo diario (D34–D36, §12.0). El **VPS deja de usarse para datos reales** (revisión legal, D34). **Siguen**: Fase 11 (11.5 revisor, 11.6 alertas, 11.7 vínculo con proyectos), Fase 9 (endurecimiento, abrir a más redes, capacitación) y la línea de salida cartográfica. Ver §13 «Siguientes fases». Modelos y migraciones serán provisionales hasta que el modelo se declare estable.
 >
-> Última actualización: 2026-12-09 (D34–D36: servidor dentro de la Gobernación, respaldo diario, verificación en dos pasos opcional). Ampliación 2026-12-29: D39–D45 (Licencias en un solo servidor web sin PWA, roles, cuentas, seguimiento de carpetas, mapa, plazos y licencias aprobadas; reemplazan a D37–D38).
+> Última actualización: 2026-12-09 (D34–D36: servidor dentro de la Gobernación, respaldo diario, verificación en dos pasos opcional). Ampliación 2026-12-29: D39–D47 (Licencias en un solo servidor web sin PWA, roles, cuentas, seguimiento de carpetas, mapa, plazos y licencias aprobadas; reemplazan a D37–D38).
 
 ---
 
@@ -94,6 +94,8 @@ Objetivo: reemplazar ambos por **una sola plataforma** en **Django + GeoDjango +
 | D43 | **Corrige D31 — mapa de licencias**: los tres roles de Licencias ven un mapa con un punto por AOP y su licencia. La ubicación (punto) y el sector se guardan en la AOP | 2026-12-29 |
 | D44 | **Sección «Plazos y alertas»**: el administrador de licencias fija los días de cada tipo de licencia y de documento (hábiles o calendario, desde cuándo, aviso previo) con su **base legal**, y los días de préstamo de carpetas. El Director la consulta | 2026-12-29 |
 | D45 | **Licencias aprobadas**: se importa `informes/LICENCIAS APROBADAS GESTION 2026 - UCyFA.xlsx` (181 licencias, con coordenadas UTM zonas 19S/20S) desde la interfaz, con revisión previa y reversión, sobre la copia de los datos de JESUS-UGA. Sirve también para las planillas de años siguientes | 2026-12-29 |
+| D46 | **Licencias en el visor, no en un mapa propio** (corrige D43): las AOP con licencia son una capa del visor dentro de la unidad dueña de los trámites, **Fiscalización** (`LICENCIAS_UNIDAD`). La ven los roles de licencias y quien ve esa unidad (Consulta, Administrador, técnicos de Fiscalización; el encargado municipal, solo sus municipios), para que un Director general vea todas las unidades en un solo mapa. Quien la ve sin rol de licencias no ve datos personales (representante) ni la ficha de la AOP. Se aplican los filtros del visor (unidad, región, provincia, municipio, gestión, texto) | 2026-12-29 |
+| D47 | **Coordenadas en tres formatos**: donde se escribe una ubicación (ficha de la AOP, visor: «Ir a coordenada», punto por coordenadas y editor de geometrías; importación de geometrías de proyectos) se acepta UTM 19S/20S (o zona automática), grados decimales y grados-minutos-segundos. Se guarda siempre WGS84 decimal; las fichas, la identificación del visor y los Excel de licencias muestran los tres formatos (`core/coordenadas.py`). En la ficha, grados sin signo ni hemisferio se entienden Sur/Oeste; en la importación, el decimal se toma tal como viene | 2026-12-29 |
 
 ---
 

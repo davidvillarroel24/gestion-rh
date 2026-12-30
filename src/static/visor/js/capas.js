@@ -1,5 +1,6 @@
 // Capas del mapa y su tabla de contenidos (TOC):
 // - Proyectos: una capa por unidad, con las geometrías filtradas.
+// - Licencias: las AOP con ubicación, dentro de la unidad dueña de los trámites (Fiscalización, D46), por tipo de licencia.
 // - Límites: departamento, regiones, provincias y municipios (simplificados según el zoom).
 
 import { emitir, estado, on, parametrosMapa } from "./estado.js";
@@ -42,6 +43,7 @@ function guardarEstilo(clave, estiloCapa) {
 }
 
 const proyectos = {}; // unidadId -> { unidad, color, grupo, visible, opacidad, cantidad }
+let licencias = null;  // { cfg, grupo, visible, opacidad, cantidad, tipos } si el usuario ve la capa
 const limites = {};   // id -> { def, grupo, visible, opacidad, nivel }
 
 export const colorUnidad = (unidadId) => proyectos[unidadId]?.color || "#555";
@@ -116,9 +118,98 @@ export function actualizarEstilos() {
   Object.values(proyectos).forEach(refrescarGrupo);
 }
 
+// ---------------------------------------------------------------- licencias (D46)
+
+const colorLicencia = (p) => (p.categoria && licencias.cfg.colores[p.categoria]) || licencias.cfg.sin_tipo;
+const iconoLicencia = (p) => iconoPunto(colorLicencia(p), "Fiscalización");
+
+function popupLicencia(p) {
+  const filas = Object.entries(licencias.cfg.titulos).filter(([clave]) => p[clave])
+    .map(([clave, titulo]) => `<dt>${esc(titulo)}</dt><dd>${esc(p[clave])}</dd>`).join("");
+  const titulo = p.url ? `<a href="${esc(p.url)}">${esc(p.aop)}</a>` : esc(p.aop);
+  return `<div class="popup-licencia"><strong>${titulo}</strong><dl>${filas}</dl></div>`;
+}
+
+function crearLicencias(cfg) {
+  const guardado = leerEstilos().licencias || {};
+  licencias = { cfg, visible: guardado.visible ?? true, opacidad: guardado.opacidad ?? 1, cantidad: 0, tipos: [] };
+  licencias.grupo = L.geoJSON(null, {
+    pointToLayer: (f, latlng) => L.marker(latlng, { pane: "puntos", icon: iconoLicencia(f.properties), opacity: licencias.opacidad }),
+    onEachFeature: (f, capa) => {
+      capa.bindTooltip(`${esc(f.properties.aop)}${f.properties.categoria ? ` – ${esc(f.properties.categoria)}` : ""}`, { sticky: true });
+      capa.bindPopup(popupLicencia(f.properties));
+      capa.on("click", (e) => L.DomEvent.stopPropagation(e));
+    },
+  });
+}
+
+export async function recargarLicencias() {
+  if (!licencias) return;
+  try {
+    const datos = await fetch(`${licencias.cfg.datos}?${new URLSearchParams(estado.filtros)}`).then((r) => {
+      if (!r.ok) throw new Error(r.statusText);
+      return r.json();
+    });
+    licencias.grupo.clearLayers();
+    licencias.grupo.addData(datos);
+    licencias.cantidad = datos.features.length;
+    const cuenta = {};
+    datos.features.forEach((f) => { const c = f.properties.categoria || ""; cuenta[c] = (cuenta[c] || 0) + 1; });
+    licencias.tipos = Object.keys(cuenta).sort().map((c) => ({ nombre: c || "Sin tipo", color: licencias.cfg.colores[c] || licencias.cfg.sin_tipo, cantidad: cuenta[c] }));
+    if (licencias.visible) licencias.grupo.addTo(getMapa());
+    emitir("capas");
+  } catch (error) {
+    aviso(`No se pudieron cargar las licencias: ${error.message}`, "error");
+  }
+  dibujarToc();
+}
+
+// Acerca a la AOP indicada (enlace «ver en el visor» desde la ficha de la AOP) y abre su ficha emergente.
+export function irALicencia(aopId) {
+  if (!licencias) return false;
+  const capa = licencias.grupo.getLayers().find((c) => c.feature.properties.id === aopId);
+  if (!capa) return false;
+  if (!licencias.visible) alternarLicencias(true);
+  getMapa().setView(capa.getLatLng(), 16);
+  capa.openPopup();
+  return true;
+}
+
+function alternarLicencias(visible) {
+  licencias.visible = visible;
+  visible ? licencias.grupo.addTo(getMapa()) : licencias.grupo.remove();
+  guardarEstilo("licencias", { visible, opacidad: licencias.opacidad });
+  emitir("capas");
+}
+
+export const urlExcelLicencias = () => licencias && `${licencias.cfg.datos}?${new URLSearchParams({ ...estado.filtros, excel: 1 })}`;
+
+function filaLicencias() {
+  const fila = document.createElement("div");
+  fila.className = "capa capa-licencias";
+  fila.innerHTML = `
+    <input type="checkbox" ${licencias.visible ? "checked" : ""} title="Mostrar u ocultar">
+    <span><span class="capa-simbolo-licencias">${licencias.tipos.slice(0, 4).map((t) => `<i style="background:${t.color}"></i>`).join("") || `<i style="background:${licencias.cfg.sin_tipo}"></i>`}</span><span class="capa-nombre">${esc(licencias.cfg.nombre)} (${licencias.cantidad})</span></span>
+    <input type="range" min="0.1" max="1" step="0.1" value="${licencias.opacidad}" title="Opacidad">
+    <button type="button" class="boton-icono" data-zoom title="Acercar a la capa"><i class="bi bi-zoom-in"></i></button>`;
+  fila.querySelector("[type=checkbox]").addEventListener("change", (e) => alternarLicencias(e.target.checked));
+  fila.querySelector("[type=range]").addEventListener("input", (e) => {
+    licencias.opacidad = Number(e.target.value);
+    licencias.grupo.eachLayer((c) => c.setOpacity(licencias.opacidad));
+    guardarEstilo("licencias", { visible: licencias.visible, opacidad: licencias.opacidad });
+  });
+  fila.querySelector("[data-zoom]").addEventListener("click", () => ajustarA(licencias.grupo.getLayers()));
+  const tipos = document.createElement("div");
+  tipos.className = "capa-tipos-licencias";
+  tipos.innerHTML = licencias.tipos.map((t) => `<div><i style="background:${t.color}"></i>${esc(t.nombre)} (${t.cantidad})</div>`).join("");
+  return [fila, tipos];
+}
+
 // Para la leyenda y la imagen exportada: cómo se ve cada capa ahora.
 export function infoCapas() {
   return {
+    licencias: licencias && { nombre: licencias.cfg.nombre, visible: licencias.visible, cantidad: licencias.cantidad,
+                              tipos: licencias.tipos },
     proyectos: Object.values(proyectos).map((i) => ({ id: i.unidad.id, nombre: i.unidad.nombre, color: i.color,
                                                       relleno: i.relleno, visible: i.visible, cantidad: i.cantidad })),
     limites: Object.values(limites).map((i) => ({ id: i.def.id, nombre: i.def.nombre, color: i.color, relleno: i.relleno,
@@ -130,7 +221,7 @@ export function infoCapas() {
 // Extensión de lo encendido (límites y proyectos visibles), para recortar la imagen exportada. null si no hay nada.
 export function extensionCapasVisibles() {
   const caja = L.latLngBounds([]);
-  [...Object.values(limites), ...Object.values(proyectos)].filter((i) => i.visible).forEach((i) => {
+  [...Object.values(limites), ...Object.values(proyectos), ...(licencias ? [licencias] : [])].filter((i) => i.visible).forEach((i) => {
     if (i.grupo.getLayers().length) caja.extend(i.grupo.getBounds());
   });
   return caja.isValid() ? caja : null;
@@ -343,8 +434,10 @@ export function dibujarToc() {
 
   const tituloProyectos = document.createElement("div");
   tituloProyectos.className = "capa-grupo";
-  tituloProyectos.textContent = "Proyectos";
+  tituloProyectos.textContent = Object.keys(proyectos).length ? "Proyectos" : "Licencias";
   toc.append(tituloProyectos);
+  const ponerLicencias = () => { if (licencias) toc.append(...filaLicencias()); };
+  if (licencias && !proyectos[licencias.cfg.unidad]) ponerLicencias();
   Object.values(proyectos).forEach((info) => {
     const guardar = () => guardarEstilo(`proyectos:${info.unidad.id}`, { color: info.color, relleno: info.relleno, opacidad: info.opacidad });
     toc.append(filaCapa({
@@ -370,6 +463,7 @@ export function dibujarToc() {
       },
       zoom: () => ajustarA(info.grupo.getLayers()),
     }));
+    if (licencias && info.unidad.id === licencias.cfg.unidad) ponerLicencias();
   });
 
   const tituloLimites = document.createElement("div");
@@ -424,9 +518,12 @@ export function iniciarCapas() {
     info.grupo = crearGrupoProyectos(info);
     proyectos[unidad.id] = info;
   });
+  if (estado.config.licencias) crearLicencias(estado.config.licencias);
   crearLimites();
   dibujarToc();
   on("seleccion", actualizarEstilos);
   on("filtros", recargarProyectos);
+  on("filtros", recargarLicencias);
   recargarProyectos();
+  return recargarLicencias();
 }

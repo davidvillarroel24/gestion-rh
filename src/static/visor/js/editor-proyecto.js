@@ -14,7 +14,6 @@ export function abrirEditor({ proyectoId = null, titulo = "Editar proyecto" } = 
   const url = proyectoId ? `${V.proyectos}${proyectoId}/editar/` : `${V.proyectos}nuevo/`;
   abierto = { proyectoId, cambios: false };
   document.getElementById("editor-proyecto-titulo").textContent = titulo;
-  document.getElementById("editor-proyecto-pestana").href = url;
   document.getElementById("editor-proyecto-marco").src = `${url}?incrustado=1`;
   document.getElementById("editor-proyecto").hidden = false;
   document.getElementById("visor").classList.add("editando");

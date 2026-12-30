@@ -1,12 +1,8 @@
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import redirect, render
-
-from core import alcance
+from django.shortcuts import render
 
 
 @login_required
 def visor(request):
-    # El personal de licencias trabaja sin mapa (D31): va a su página.
-    if alcance.ve_licencias(request.user) and not alcance.ve_proyectos(request.user):
-        return redirect("licencias:inicio")
+    # Los roles de licencias también entran (D46, antes iban a su tabla «sin mapa», D31): ven la capa de licencias.
     return render(request, "visor/visor.html")

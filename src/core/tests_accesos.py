@@ -204,7 +204,7 @@ class FormularioUsuarioTests(Base):
         func = self.crear("func", roles.FUNCIONARIO_LICENCIAS)
         self.client.force_login(func)
         r = self.client.get("/licencias/")
-        for oculto in ('href="/visor/"', 'href="/reportes/"', 'href="/usuarios/"', 'href="/licencias/configuracion/"'):
+        for oculto in ('href="/reportes/"', 'href="/usuarios/"', 'href="/licencias/configuracion/"'):
             self.assertNotContains(r, oculto)
         self.client.force_login(self.crear("tec", roles.TECNICO, unidades=[self.riego]))
         r = self.client.get("/reportes/")

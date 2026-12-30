@@ -97,9 +97,16 @@
 
 <section class="tarjeta-seccion">
   <h2>Ubicación y sector</h2>
-  <p class="tenue">{% if aop.ubicacion %}Punto en el <a href="{% url 'licencias:mapa' %}?aop={{ aop.pk }}">mapa de licencias</a>:
-    {{ aop.ubicacion.y|floatformat:6 }}, {{ aop.ubicacion.x|floatformat:6 }}.{% else %}Sin ubicación: no aparece en el mapa de licencias.{% endif %}
-    {% if aop.sector %}Sector: {{ aop.sector }}.{% endif %}</p>
+  {% if coordenadas %}
+  <p class="tenue">Punto en el <a href="{% url 'visor:visor' %}?aop={{ aop.pk }}">visor</a>{% if aop.sector %} · Sector: {{ aop.sector }}{% endif %}.</p>
+  <table class="tabla coordenadas-aop">
+    <tr><th>Grados decimales</th><td>{{ coordenadas.lat|stringformat:".6f" }}, {{ coordenadas.lon|stringformat:".6f" }}</td></tr>
+    <tr><th>Grados, minutos y segundos</th><td>{{ coordenadas.lat_gms }}, {{ coordenadas.lon_gms }}</td></tr>
+    <tr><th>UTM zona {{ coordenadas.zona }}</th><td>E {{ coordenadas.este|stringformat:".2f" }} m · N {{ coordenadas.norte|stringformat:".2f" }} m</td></tr>
+  </table>
+  {% else %}
+  <p class="tenue">Sin ubicación: no aparece en el visor.{% if aop.sector %} Sector: {{ aop.sector }}.{% endif %}</p>
+  {% endif %}
   <div id="mapa-aop" class="mapa-aop" style="height: 300px;"
        data-lat="{{ aop.ubicacion.y|default_if_none:''|stringformat:'s' }}" data-lon="{{ aop.ubicacion.x|default_if_none:''|stringformat:'s' }}"
        data-editar="{{ puede_editar|yesno:'1,' }}"></div>
@@ -107,16 +114,30 @@
   <form method="post" class="form-proyecto form-ubicacion" novalidate>
     {% csrf_token %}
     <input type="hidden" name="accion" value="ubicacion">
-    {{ ubicacion.non_field_errors }}
-    <p class="tenue">Escriba la coordenada UTM (como viene en el IRAP; la zona 19 o 20 se elige sola según el municipio) o haga clic
-      en el mapa.</p>
+    {% if ubicacion.non_field_errors %}<p class="mensaje error">{{ ubicacion.non_field_errors|join:" " }}</p>{% endif %}
+    <p class="tenue">Escriba la coordenada en el formato en que llegó (se convierte sola a lo que usa el mapa) o haga clic en el mapa.
+      En grados sin signo ni hemisferio se entiende Sur y Oeste.</p>
     <div class="fila-campos">
       <label>{{ ubicacion.sector.label }} {{ ubicacion.sector }}</label>
+    </div>
+    <fieldset class="sistemas-coordenada">
+      <legend>{{ ubicacion.sistema.label }}</legend>
+      {% for opcion in ubicacion.sistema %}<label class="casilla">{{ opcion.tag }} {{ opcion.choice_label }}</label>{% endfor %}
+    </fieldset>
+    <div class="fila-campos" data-sistema="utm">
+      <label>{{ ubicacion.zona.label }} {{ ubicacion.zona }}</label>
       <label>{{ ubicacion.este.label }} {{ ubicacion.este }}</label>
       <label>{{ ubicacion.norte.label }} {{ ubicacion.norte }}</label>
-      {% if aop.ubicacion %}<label class="casilla">{{ ubicacion.quitar }} {{ ubicacion.quitar.label }}</label>{% endif %}
     </div>
-    {{ ubicacion.latitud }}{{ ubicacion.longitud }}
+    <div class="fila-campos" data-sistema="decimal">
+      <label>{{ ubicacion.lat_dec.label }} {{ ubicacion.lat_dec }}</label>
+      <label>{{ ubicacion.lon_dec.label }} {{ ubicacion.lon_dec }}</label>
+    </div>
+    <div class="fila-campos" data-sistema="gms">
+      <label>{{ ubicacion.lat_gms.label }} {{ ubicacion.lat_gms }}</label>
+      <label>{{ ubicacion.lon_gms.label }} {{ ubicacion.lon_gms }}</label>
+    </div>
+    {% if aop.ubicacion %}<label class="casilla">{{ ubicacion.quitar }} {{ ubicacion.quitar.label }}</label>{% endif %}
     <div class="acciones-guardar"><button class="boton" type="submit">Guardar ubicación y sector</button></div>
   </form>
   {% endif %}

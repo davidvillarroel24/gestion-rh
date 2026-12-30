@@ -1,0 +1,5 @@
+https://172.16.34.58:8443, https://localhost:8443 {
+	tls internal
+	encode gzip
+	reverse_proxy 127.0.0.1:8001
+}

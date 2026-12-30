@@ -2,7 +2,7 @@
 
 import { estado, on, seleccionar } from "./estado.js";
 import { get } from "./api.js";
-import { aUtm } from "./coordenadas.js";
+import { filasTresFormatos } from "./coordenadas.js";
 import { abrirEditor } from "./editor-proyecto.js";
 import { capasDeProyectos } from "./capas.js";
 import { editarGeometria } from "./edicion.js";
@@ -70,7 +70,7 @@ export async function mostrarFicha(id) {
       ${filas(p.documentos, [(d) => `<a href="${esc(d.url)}"><i class="bi bi-download"></i> ${esc(d.nombre)}</a>`, (d) => esc(d.tipo)])}
 
       <p style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">
-        <a class="boton" href="${esc(window.VISOR.reportes)}ficha/?ids=${p.id}" target="_blank" rel="noopener">Ficha técnica</a>
+        <a class="boton" href="${esc(window.VISOR.reportes)}ficha/?ids=${p.id}">Ficha técnica</a>
         ${p.puede_editar ? '<button type="button" class="boton" data-editar-proyecto>Editar proyecto</button>' : ""}
         ${capasDeProyectos(new Set([p.id])).length ? '<button type="button" class="boton secundario" data-exportar><i class="bi bi-image"></i> Exportar imagen</button>' : ""}
       </p>
@@ -88,11 +88,7 @@ const FORMAS = { Point: "Punto", MultiPoint: "Puntos", LineString: "Línea", Mul
                  Polygon: "Polígono", MultiPolygon: "Polígonos" };
 const num = (n, d = 2) => Number(n).toLocaleString("es-BO", { maximumFractionDigits: d, minimumFractionDigits: d });
 
-function filasCoordenada(lat, lon, prefijo = "") {
-  const u = aUtm(lat, lon);
-  return `<dt>${prefijo}Lat, lon</dt><dd>${num(lat, 6)}, ${num(lon, 6)}</dd>
-          <dt>${prefijo}UTM ${u.zona}</dt><dd>E ${num(u.este, 1)} · N ${num(u.norte, 1)}</dd>`;
-}
+const filasCoordenada = (lat, lon, prefijo = "") => filasTresFormatos(lat, lon, prefijo);
 
 // Clic en un punto, línea o polígono: datos de ESE elemento (no de todo el proyecto).
 export function mostrarElemento(feature, capa) {

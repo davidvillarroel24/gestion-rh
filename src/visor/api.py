@@ -30,7 +30,8 @@ from core.models import Logo
 from proyectos import consultas
 from proyectos.models import EstadoProyecto, Geometria, Programa, Proyecto, TipoElemento
 from reportes.ficha import valores_indicadores
-from territorio.models import Provincia, Region
+from licencias.mapa import config_visor as licencias_visor
+from territorio.models import Municipio, Provincia, Region
 from territorio.servicios import departamento
 
 
@@ -58,6 +59,10 @@ def config(request):
     u = request.user
     limite = departamento()
     unidades = alcance.unidades_visibles(u).filter(activo=True)
+    licencias = licencias_visor(u)
+    municipios = alcance.municipios_visibles(u)
+    if licencias and not alcance.ve_proyectos(u):
+        municipios = Municipio.objects.all()  # roles de licencias sin proyectos: filtran sus licencias por municipio
     return JsonResponse({
         "usuario": {"nombre": u.get_full_name() or u.username, "roles": sorted(alcance.nombres_de_roles(u))},
         "mapas_base": settings.MAPAS_BASE,
@@ -68,7 +73,7 @@ def config(request):
                       for x in Programa.objects.filter(activo=True, unidad__in=unidades).order_by("nombre")],
         # Con su provincia y región: los filtros del visor van en cascada (Región → Provincia → Municipio).
         "municipios": [{"id": m.id, "nombre": m.nombre, "provincia": m.provincia_id, "region": m.region_id}
-                       for m in alcance.municipios_visibles(u).order_by("nombre")],
+                       for m in municipios.order_by("nombre")],
         "provincias": [{"id": p.id, "nombre": p.nombre} for p in Provincia.objects.order_by("nombre")],
         "regiones": [{"id": r.id, "nombre": r.nombre} for r in Region.objects.order_by("nombre")],
         "gestiones": consultas.gestiones(u),
@@ -78,7 +83,10 @@ def config(request):
             {"id": t.id, "nombre": t.nombre, "unidad": t.unidad_id, "tipo_geometria": t.tipo_geometria}
             for t in TipoElemento.objects.filter(activo=True, unidad__in=unidades)
         ],
+        # Capa de licencias de la unidad dueña de los trámites (D46); None si no la ve.
+        "licencias": licencias,
         "permisos": {
+            "proyectos": alcance.ve_proyectos(u),
             "crear_geometria": u.has_perm("proyectos.add_geometria"),
             "editar_geometria": u.has_perm("proyectos.change_geometria"),
             "borrar_geometria": u.has_perm("proyectos.delete_geometria"),
@@ -88,6 +96,7 @@ def config(request):
             "borrar_logos": u.has_perm("core.delete_logo"),
             "licencias": alcance.ve_licencias(u),
             "administra_licencias": alcance.administra_licencias(u),
+            "ve_plazos_licencias": alcance.ve_todas_columnas_licencias(u),
         },
     })
 

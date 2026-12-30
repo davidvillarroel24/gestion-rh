@@ -134,6 +134,9 @@ Detalles:
 - Las coordenadas aceptan todos los formatos del Excel. La zona UTM 19S/20S se elige según dónde cae el punto, y se controla que esté dentro del municipio declarado.
 - Los textos con variantes (municipios, tipos de licencia) usan las **equivalencias** que ya tiene el revisor de datos: una vez resuelto un texto, el sistema lo recuerda.
 
+> **Cambiado por D46 (2026-12-29):** no hay página propia; las licencias son una capa del visor dentro de la unidad de
+> Fiscalización (`licencias/mapa.py` sirve sus datos en `/licencias/mapa/datos/`). Lo de abajo era el plan original.
+
 **Página «Mapa de licencias»** (`/licencias/mapa/`), para los tres roles:
 
 - Mapas base, límites municipales y un **punto por AOP**, coloreado por tipo de licencia.
