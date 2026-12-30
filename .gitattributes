@@ -2,3 +2,4 @@
 # aunque se editen en Windows (un CRLF rompe el entrypoint).
 *.sh text eol=lf
 Dockerfile text eol=lf
+*.bat text eol=crlf

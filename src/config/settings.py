@@ -44,6 +44,10 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+# iniciar-servidor.bat (runserver + Caddy en :8443) pasa la IP de la PC: se suma a lo del .env.
+if _ip := os.environ.get("IP_SERVIDOR", "").strip():
+    ALLOWED_HOSTS += [h for h in (_ip, "localhost") if h not in ALLOWED_HOSTS]
+    CSRF_TRUSTED_ORIGINS += [o for o in (f"https://{_ip}:8443", "https://localhost:8443") if o not in CSRF_TRUSTED_ORIGINS]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
